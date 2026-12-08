@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+build/
+.deploy-secrets.env
+*.db
+*.pem
+*.ppk
+.DS_Store
+online-judge-deploy.zip
+클라우드 컴퓨팅 기말 copy.pdf

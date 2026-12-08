@@ -1,0 +1,3 @@
+# Lambda Concurrency Bulkhead Under Learner Lab Cap
+
+AWS Academy Learner Lab enforces a hard regional concurrency cap of `10` across all Lambda functions in the account, so allowing Python (`5`) and JavaScript (`5`) SQS EventSourceMappings to consume all `10` slots starved synchronous Test Runs (`/api/run`), SOAR auto-cooldown handlers, and Step Functions Verification Runs during submission bursts. We decided to partition concurrency into `4` (Python SQS) + `4` (JavaScript SQS) + `2` (unreserved headroom for synchronous Test Runs, SOAR, Sweeper, and Verification Runs), paired with fast jittered retry and `503 Retry-After` load shedding on Test Runs. Queued Submissions absorb bursts safely in SQS while interactive and control-plane invocations remain responsive.

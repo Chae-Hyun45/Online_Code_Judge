@@ -1,0 +1,1172 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Online Code Judge (AWS Academy Learner Lab, 17 Core Services) - Stack 2:
+  API Gateway (HTTPS + Throttling) -> AWS WAFv2 (Rate + Payload Cap + SQLi/Common) -> ALB -> EC2 ASG (Min 2 / Max 6, SSM Session Manager),
+  SQS + DLQ -> Polyglot Lambda Judges (Python 3.11 + Node.js 20, 4+4+2 Bulkhead Concurrency, Direct DynamoDB Verdict Persistence),
+  EventBridge SOAR + 5m DLQ/Zombie Sweeper, Problem Verification Lambda,
+  RDS MySQL, Secrets Manager + SSM Parameters, S3 Logs (30d Lifecycle),
+  CloudWatch (Dashboard, MetricFilters, Logs Insights, Alarms), SNS.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: online-judge
+  NetworkStackPrefix:
+    Type: String
+    Default: online-judge
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  KeyName:
+    Type: String
+    Default: vockey
+  LabRoleArn:
+    Type: String
+    Description: Existing AWS Academy LabRole ARN (e.g. arn:aws:iam::<acct>:role/LabRole).
+  LabInstanceProfileName:
+    Type: String
+    Default: LabInstanceProfile
+  DbUsername:
+    Type: String
+    Default: judgeadmin
+  DbPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+  JwtSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+  OriginVerifySecret:
+    Type: String
+    NoEcho: true
+    MinLength: 12
+  AlertEmail:
+    Type: String
+    Default: ""
+  ArtifactVersion:
+    Type: String
+    Default: v1
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
+Resources:
+  # --- S3 Logs Bucket (Audit JSON 30-day expiry + 1-day ephemeral fallback cleanup) ---
+  LogsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${ProjectName}-logs-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAuditSubmissionsAfter30Days
+            Status: Enabled
+            Prefix: submissions/
+            ExpirationInDays: 30
+          - Id: ExpireEphemeralJobsAfter1Day
+            Status: Enabled
+            Prefix: jobs/
+            ExpirationInDays: 1
+          - Id: ExpireEphemeralResultsAfter1Day
+            Status: Enabled
+            Prefix: results/
+            ExpirationInDays: 1
+
+  # --- DynamoDB Table (Live Submission Status + 24h TTL) ---
+  SubmissionsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${ProjectName}-submissions"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: submission_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: submission_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
+  # --- RDS MySQL (Single-AZ, gp2, Private Isolated Subnets, No Enhanced Monitoring) ---
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Isolated 2-AZ subnet group for Online Judge RDS
+      SubnetIds:
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PrivateDbSubnet1Id"
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PrivateDbSubnet2Id"
+
+  RDSInstance:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: !Sub "${ProjectName}-mysql"
+      Engine: mysql
+      EngineVersion: "8.0"
+      DBInstanceClass: db.t3.micro
+      AllocatedStorage: 20
+      StorageType: gp2
+      StorageEncrypted: false
+      MultiAZ: false
+      PubliclyAccessible: false
+      MonitoringInterval: 0
+      BackupRetentionPeriod: 0
+      DBName: online_judge
+      MasterUsername: !Ref DbUsername
+      MasterUserPassword: !Ref DbPassword
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups:
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-DbSgId"
+
+  # --- Secrets Manager (Encrypted DB / JWT / Origin Secrets) & SSM (Non-secret Config) ---
+  OnlineJudgeSecrets:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub "${ProjectName}/app-secrets"
+      Description: Encrypted DB password, JWT signing secret, and origin verify token
+      SecretString: !Sub '{"db-password":"${DbPassword}","jwt-secret":"${JwtSecret}","origin-verify":"${OriginVerifySecret}"}'
+
+  SsmDbHost:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/db-host"
+      Type: String
+      Value: !GetAtt RDSInstance.Endpoint.Address
+
+  SsmDbName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/db-name"
+      Type: String
+      Value: online_judge
+
+  SsmDbUser:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub "/${ProjectName}/db-user"
+      Type: String
+      Value: !Ref DbUsername
+
+  # --- Amazon SQS Async Judge Queues + Dead-Letter Queue (Learner Lab concurrency-safe) ---
+  JudgeDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-judge-dlq"
+      MessageRetentionPeriod: 1209600 # 14 days for post-mortem inspection
+
+  JudgePythonQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-judge-python"
+      VisibilityTimeout: 90 # 3x Lambda 30s timeout for faster DLQ isolation
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JudgeDeadLetterQueue.Arn
+        maxReceiveCount: 2
+
+  JudgeJsQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub "${ProjectName}-judge-javascript"
+      VisibilityTimeout: 90
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JudgeDeadLetterQueue.Arn
+        maxReceiveCount: 2
+
+  # --- SNS Security & Timeout Alerting ---
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-alerts"
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasAlertEmail
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # --- Application Load Balancer (Rejects Direct Access with 403) ---
+  OnlineJudgeALB:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${ProjectName}-alb"
+      Scheme: internet-facing
+      Type: application
+      Subnets:
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PublicSubnet1Id"
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PublicSubnet2Id"
+      SecurityGroups:
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-AlbSgId"
+
+  ApiTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ProjectName}-api-tg"
+      Port: 8000
+      Protocol: HTTP
+      TargetType: instance
+      VpcId: !ImportValue
+        Fn::Sub: "${NetworkStackPrefix}-VpcId"
+      HealthCheckPath: /api/health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "30"
+
+  AlbHttpListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref OnlineJudgeALB
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            StatusCode: "403"
+            ContentType: application/json
+            MessageBody: '{"detail":"Direct ALB access forbidden. Use API Gateway HTTPS endpoint."}'
+
+  AlbOriginVerifyRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AlbHttpListener
+      Priority: 1
+      Conditions:
+        - Field: http-header
+          HttpHeaderConfig:
+            HttpHeaderName: X-Origin-Verify
+            Values:
+              - !Ref OriginVerifySecret
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref ApiTargetGroup
+
+  # --- AWS WAFv2 (REGIONAL) attached to ALB: 48KB Payload Cap + Forwarded-IP Rate Limit + Managed SQLi/Common Rules ---
+  OnlineJudgeWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Sub "${ProjectName}-alb-waf"
+      Scope: REGIONAL
+      DefaultAction:
+        Allow: {}
+      AssociationConfig:
+        RequestBody:
+          APPLICATION_LOAD_BALANCER:
+            DefaultSizeInspectionLimit: KB_64
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub "${ProjectName}-alb-waf"
+        SampledRequestsEnabled: true
+      Rules:
+        - Name: BlockOversizedPayload
+          Priority: 0
+          Action:
+            Block: {}
+          Statement:
+            SizeConstraintStatement:
+              FieldToMatch:
+                Body:
+                  OversizeHandling: MATCH
+              ComparisonOperator: GT
+              Size: 49152
+              TextTransformations:
+                - Priority: 0
+                  Type: NONE
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: BlockOversizedPayload
+            SampledRequestsEnabled: true
+        - Name: RateLimitByIp
+          Priority: 1
+          Action:
+            Block: {}
+          Statement:
+            RateBasedStatement:
+              Limit: 1500
+              EvaluationWindowSec: 60
+              AggregateKeyType: FORWARDED_IP
+              ForwardedIPConfig:
+                HeaderName: X-Forwarded-For
+                FallbackBehavior: MATCH
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: RateLimitByIp
+            SampledRequestsEnabled: true
+        - Name: AWSManagedRulesSQLiRuleSet
+          Priority: 2
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesSQLiRuleSet
+              # Exclude code-execution/submission endpoints so user source code is judged by the Lambda sandbox, not WAF false positives.
+              ScopeDownStatement:
+                NotStatement:
+                  Statement:
+                    OrStatement:
+                      Statements:
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/submit
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/run
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/admin/problems
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: AWSManagedRulesSQLiRuleSet
+            SampledRequestsEnabled: true
+        - Name: AWSManagedRulesCommonRuleSet
+          Priority: 3
+          OverrideAction:
+            None: {}
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+              ScopeDownStatement:
+                NotStatement:
+                  Statement:
+                    OrStatement:
+                      Statements:
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/submit
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/run
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+                        - ByteMatchStatement:
+                            FieldToMatch:
+                              UriPath: {}
+                            PositionalConstraint: STARTS_WITH
+                            SearchString: /api/admin/problems
+                            TextTransformations:
+                              - Priority: 0
+                                Type: NONE
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: AWSManagedRulesCommonRuleSet
+            SampledRequestsEnabled: true
+
+  OnlineJudgeWebAclAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties:
+      ResourceArn: !Ref OnlineJudgeALB
+      WebACLArn: !GetAtt OnlineJudgeWebAcl.Arn
+
+  # --- Web API Auto Scaling Group (Private App Subnets, gp2, Min 2 / Max 6, SSM Session Manager) ---
+  WebApiLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub "${ProjectName}-api-lt"
+      LaunchTemplateData:
+        ImageId: !Ref LatestAmiId
+        InstanceType: t3.micro
+        KeyName: !Ref KeyName
+        IamInstanceProfile:
+          Name: !Ref LabInstanceProfileName
+        SecurityGroupIds:
+          - !ImportValue
+            Fn::Sub: "${NetworkStackPrefix}-AppSgId"
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs:
+              VolumeSize: 10
+              VolumeType: gp2
+              DeleteOnTermination: true
+        UserData:
+          Fn::Base64: !Sub
+            - |
+              #!/bin/bash
+              set -euxo pipefail
+              # ArtifactVersion=${ArtifactVersion}
+              dnf install -y python3.11 python3.11-pip unzip
+              mkdir -p /opt/online-judge
+              aws s3 cp s3://${AssetsBucket}/artifacts/backend.zip /tmp/backend.zip --region ${AWS::Region}
+              unzip -o /tmp/backend.zip -d /opt/online-judge
+              if [ -d /opt/online-judge/wheels ] && ls /opt/online-judge/wheels/*.whl >/dev/null 2>&1; then
+                /usr/bin/python3.11 -m pip install --no-index --find-links=/opt/online-judge/wheels -r /opt/online-judge/backend/requirements.txt \
+                  || /usr/bin/python3.11 -m pip install --no-cache-dir -r /opt/online-judge/backend/requirements.txt
+              else
+                /usr/bin/python3.11 -m pip install --no-cache-dir -r /opt/online-judge/backend/requirements.txt
+              fi
+
+              set +x
+              cat >/etc/online-judge.env <<EOF
+              AWS_REGION=${AWS::Region}
+              AWS_DEFAULT_REGION=${AWS::Region}
+              SSM_PREFIX=/${ProjectName}
+              SECRET_ARN=${OnlineJudgeSecrets}
+              SQS_PYTHON_QUEUE_URL=${JudgePythonQueue}
+              SQS_JS_QUEUE_URL=${JudgeJsQueue}
+              DLQ_URL=${JudgeDeadLetterQueue}
+              JUDGE_PY_FN=${JudgeLambdaFunction}
+              JUDGE_JS_FN=${JudgeJsLambdaFunction}
+              PROBLEM_WORKFLOW_FN=${ProblemWorkflowLambdaFunction}
+              DDB_TABLE=${SubmissionsTable}
+              ASSETS_BUCKET=${AssetsBucket}
+              LOGS_BUCKET=${LogsBucket}
+              SNS_TOPIC_ARN=${AlertTopic}
+              ENABLE_EC2_DIRECT_ALERT=0
+              ENABLE_DEMO_TOOLS=1
+              MAX_INFLIGHT_REQUESTS=64
+              DB_POOL_MAX=8
+              SOAR_WINDOW_SEC=120
+              CW_NAMESPACE=OnlineJudge
+              DB_HOST=${RDSInstance.Endpoint.Address}
+              DB_NAME=online_judge
+              DB_USER=${DbUsername}
+              EOF
+              chmod 600 /etc/online-judge.env
+              set -x
+
+              cat >/etc/systemd/system/online-judge.service <<'UNIT'
+              [Unit]
+              Description=Online Code Judge FastAPI Service
+              After=network.target
+
+              [Service]
+              Type=simple
+              WorkingDirectory=/opt/online-judge
+              EnvironmentFile=/etc/online-judge.env
+              ExecStart=/usr/bin/python3.11 -m uvicorn backend.app:app --host 0.0.0.0 --port 8000 --workers 2 --timeout-graceful-shutdown 15
+              TimeoutStopSec=20
+              Restart=always
+              RestartSec=3
+
+              [Install]
+              WantedBy=multi-user.target
+              UNIT
+
+              systemctl daemon-reload
+              systemctl enable --now online-judge.service
+            - AssetsBucket: !ImportValue
+                Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+
+  WebApiAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    DependsOn:
+      - RDSInstance
+      - SsmDbHost
+      - OnlineJudgeSecrets
+    Properties:
+      AutoScalingGroupName: !Sub "${ProjectName}-api-asg"
+      MinSize: "2"
+      DesiredCapacity: "2"
+      MaxSize: "6"
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 90
+      VPCZoneIdentifier:
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PrivateAppSubnet1Id"
+        - !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-PrivateAppSubnet2Id"
+      TargetGroupARNs:
+        - !Ref ApiTargetGroup
+      LaunchTemplate:
+        LaunchTemplateId: !Ref WebApiLaunchTemplate
+        Version: !GetAtt WebApiLaunchTemplate.LatestVersionNumber
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-api"
+          PropagateAtLaunch: true
+
+  CpuTargetTrackingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WebApiAutoScalingGroup
+      PolicyType: TargetTrackingScaling
+      EstimatedInstanceWarmup: 45
+      TargetTrackingConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ASGAverageCPUUtilization
+        TargetValue: 40.0
+
+  LatencyStepScalingPolicy:
+    Type: AWS::AutoScaling::ScalingPolicy
+    Properties:
+      AutoScalingGroupName: !Ref WebApiAutoScalingGroup
+      PolicyType: StepScaling
+      AdjustmentType: ChangeInCapacity
+      EstimatedInstanceWarmup: 45
+      MetricAggregationType: Average
+      StepAdjustments:
+        - MetricIntervalLowerBound: 0.0
+          ScalingAdjustment: 2
+
+  HighLatencyScaleOutAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-alb-high-latency-step-scaleout"
+      AlarmDescription: Rapid +2 instance step scale-out when ALB target response time exceeds 1.5s under spike load.
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt OnlineJudgeALB.LoadBalancerFullName
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1.5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref LatencyStepScalingPolicy
+
+  # --- Lambda Judge Engines (Polyglot Isolated MicroVMs, 4+4+2 Bulkhead Concurrency Cap) ---
+  JudgeLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-judge"
+      Runtime: python3.11
+      Handler: handler.lambda_handler
+      Role: !Ref LabRoleArn
+      Timeout: 30
+      MemorySize: 512
+      Code:
+        S3Bucket: !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+        S3Key: artifacts/lambda.zip
+      Environment:
+        Variables:
+          ARTIFACT_VERSION: !Ref ArtifactVersion
+          DDB_TABLE: !Ref SubmissionsTable
+          EVENT_BUS_NAME: default
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Tier, Value: Judge }
+        - { Key: Language, Value: python }
+
+  JudgeEventInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref JudgeLambdaFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 600
+
+  # Bulkhead concurrency: 4 (Python SQS) + 4 (JS SQS) = 8, reserving 2 interactive slots under Learner Lab's 10 cap.
+  JudgePythonSqsMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt JudgePythonQueue.Arn
+      FunctionName: !Ref JudgeLambdaFunction
+      BatchSize: 1
+      ScalingConfig:
+        MaximumConcurrency: 4
+
+  JudgeJsLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-judge-js"
+      Runtime: nodejs20.x
+      Handler: handler.handler
+      Role: !Ref LabRoleArn
+      Timeout: 30
+      MemorySize: 512
+      Code:
+        S3Bucket: !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+        S3Key: artifacts/lambda-js.zip
+      Environment:
+        Variables:
+          ARTIFACT_VERSION: !Ref ArtifactVersion
+          DDB_TABLE: !Ref SubmissionsTable
+          EVENT_BUS_NAME: default
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Tier, Value: Judge }
+        - { Key: Language, Value: javascript }
+
+  JudgeJsEventInvokeConfig:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties:
+      FunctionName: !Ref JudgeJsLambdaFunction
+      Qualifier: $LATEST
+      MaximumRetryAttempts: 0
+      MaximumEventAgeInSeconds: 600
+
+  JudgeJsSqsMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      EventSourceArn: !GetAtt JudgeJsQueue.Arn
+      FunctionName: !Ref JudgeJsLambdaFunction
+      BatchSize: 1
+      ScalingConfig:
+        MaximumConcurrency: 4
+
+  # --- Amazon API Gateway HTTP API (Managed HTTPS Front replacing CloudFront in Learner Lab) ---
+  ApiGatewayHttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${ProjectName}-https-gateway"
+      ProtocolType: HTTP
+      Description: Managed HTTPS entry point injecting X-Origin-Verify into ALB behind AWS WAFv2
+
+  ApiGatewayRootIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiGatewayHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !Sub "http://${OnlineJudgeALB.DNSName}/"
+      PayloadFormatVersion: "1.0"
+      RequestParameters:
+        overwrite:header.X-Origin-Verify: !Ref OriginVerifySecret
+
+  ApiGatewayProxyIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref ApiGatewayHttpApi
+      IntegrationType: HTTP_PROXY
+      IntegrationMethod: ANY
+      IntegrationUri: !Sub "http://${OnlineJudgeALB.DNSName}/{proxy}"
+      PayloadFormatVersion: "1.0"
+      RequestParameters:
+        overwrite:header.X-Origin-Verify: !Ref OriginVerifySecret
+
+  ApiGatewayRootRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiGatewayHttpApi
+      RouteKey: "ANY /"
+      Target: !Sub "integrations/${ApiGatewayRootIntegration}"
+
+  ApiGatewayProxyRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref ApiGatewayHttpApi
+      RouteKey: "ANY /{proxy+}"
+      Target: !Sub "integrations/${ApiGatewayProxyIntegration}"
+
+  ApiGatewayStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref ApiGatewayHttpApi
+      StageName: "$default"
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 200
+        ThrottlingRateLimit: 100
+
+  # --- CloudWatch Dashboard & Lambda Error Alarm ---
+  CloudWatchDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${ProjectName}-dashboard"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "EC2 Auto Scaling Group CPU (%)",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "${WebApiAutoScalingGroup}"]
+                ],
+                "period": 60
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 0, "width": 12, "height": 6,
+              "properties": {
+                "title": "Lambda Judge Invocations, Duration, Errors & Throttles",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/Lambda", "Invocations", "FunctionName", "${JudgeLambdaFunction}"],
+                  ["AWS/Lambda", "Errors", "FunctionName", "${JudgeLambdaFunction}"],
+                  ["AWS/Lambda", "Throttles", "FunctionName", "${JudgeLambdaFunction}"],
+                  ["AWS/Lambda", "Duration", "FunctionName", "${JudgeLambdaFunction}", {"stat": "Average"}]
+                ],
+                "period": 60
+              }
+            },
+            {
+              "type": "metric",
+              "x": 0, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "OnlineJudge Custom Verdicts (AC / TLE / SecurityBlocked)",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["OnlineJudge", "SubmissionCount"],
+                  ["OnlineJudge", "AcceptedCount"],
+                  ["OnlineJudge", "TimeoutCount"],
+                  ["OnlineJudge", "SecurityBlockedCount"]
+                ],
+                "stat": "Sum",
+                "period": 60
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12, "y": 6, "width": 12, "height": 6,
+              "properties": {
+                "title": "ALB Requests, 5XX, Latency & DynamoDB",
+                "region": "${AWS::Region}",
+                "metrics": [
+                  ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", "${OnlineJudgeALB.LoadBalancerFullName}"],
+                  ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", "${OnlineJudgeALB.LoadBalancerFullName}"],
+                  ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${OnlineJudgeALB.LoadBalancerFullName}", {"stat": "Average"}],
+                  ["AWS/DynamoDB", "SuccessfulRequestLatency", "TableName", "${SubmissionsTable}", "Operation", "PutItem"]
+                ],
+                "period": 60
+              }
+            }
+          ]
+        }
+
+  LambdaErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-lambda-errors"
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref JudgeLambdaFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      AlarmActions:
+        - !Ref AlertTopic
+
+  LambdaThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-lambda-throttles"
+      AlarmDescription: Judge Lambda hit the account concurrency limit (submissions are queued, not lost).
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref JudgeLambdaFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  JudgeLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ProjectName}-judge"
+      RetentionInDays: 7
+
+  JudgeSubmissionMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: SubmissionCount
+          MetricValue: "1"
+
+  JudgeAcceptedMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "ACCEPTED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: AcceptedCount
+          MetricValue: "1"
+
+  JudgeTimeoutMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "TIME_LIMIT_EXCEEDED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: TimeoutCount
+          MetricValue: "1"
+
+  JudgeSecurityBlockedMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "SECURITY_BLOCKED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: SecurityBlockedCount
+          MetricValue: "1"
+
+  # JavaScript Judge LogGroup & MetricFilters emit to the same OnlineJudge metrics so existing Alarms cover both languages.
+  JudgeJsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ProjectName}-judge-js"
+      RetentionInDays: 7
+
+  JudgeJsSubmissionMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeJsLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: SubmissionCount
+          MetricValue: "1"
+
+  JudgeJsAcceptedMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeJsLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "ACCEPTED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: AcceptedCount
+          MetricValue: "1"
+
+  JudgeJsTimeoutMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeJsLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "TIME_LIMIT_EXCEEDED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: TimeoutCount
+          MetricValue: "1"
+
+  JudgeJsSecurityBlockedMetricFilter:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref JudgeJsLogGroup
+      FilterPattern: '{ $.event = "JUDGE_VERDICT" && $.status = "SECURITY_BLOCKED" }'
+      MetricTransformations:
+        - MetricNamespace: OnlineJudge
+          MetricName: SecurityBlockedCount
+          MetricValue: "1"
+
+  JudgeJsErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-lambda-js-errors"
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref JudgeJsLambdaFunction
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  SecurityBlockedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-security-blocked"
+      Namespace: OnlineJudge
+      MetricName: SecurityBlockedCount
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  TimeoutAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-timeout"
+      Namespace: OnlineJudge
+      MetricName: TimeoutCount
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  HighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-asg-high-cpu"
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: AutoScalingGroupName
+          Value: !Ref WebApiAutoScalingGroup
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 75
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  Alb5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-alb-target-5xx"
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !GetAtt OnlineJudgeALB.LoadBalancerFullName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  # --- CloudWatch Logs Insights saved audit queries ---
+  VerdictDistributionInsightsQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: !Sub "${ProjectName}/verdict-distribution-by-language"
+      LogGroupNames:
+        - !Sub "/aws/lambda/${ProjectName}-judge"
+        - !Sub "/aws/lambda/${ProjectName}-judge-js"
+      QueryString: |
+        fields @timestamp, language, status
+        | filter event = "JUDGE_VERDICT"
+        | stats count() as submissions by language, status
+        | sort submissions desc
+
+  SecurityBlockedUsersInsightsQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: !Sub "${ProjectName}/security-blocked-top-users"
+      LogGroupNames:
+        - !Sub "/aws/lambda/${ProjectName}-judge"
+        - !Sub "/aws/lambda/${ProjectName}-judge-js"
+      QueryString: |
+        fields @timestamp, user_id, nickname, language, problem_id
+        | filter event = "JUDGE_VERDICT" and status = "SECURITY_BLOCKED"
+        | stats count() as blocked, latest(@timestamp) as last_seen by user_id, nickname
+        | sort blocked desc
+        | limit 20
+
+  ProblemLatencyInsightsQuery:
+    Type: AWS::Logs::QueryDefinition
+    Properties:
+      Name: !Sub "${ProjectName}/problem-latency-p95"
+      LogGroupNames:
+        - !Sub "/aws/lambda/${ProjectName}-judge"
+        - !Sub "/aws/lambda/${ProjectName}-judge-js"
+      QueryString: |
+        fields problem_id, language, status, max_time_ms
+        | filter event = "JUDGE_VERDICT"
+        | stats count() as submissions, pct(max_time_ms, 95) as p95_ms by problem_id, language
+        | sort problem_id asc
+
+  JudgeDlqAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-judge-dlq-messages"
+      AlarmDescription: Failed judge jobs routed to SQS Dead-Letter Queue after maxReceiveCount retries.
+      Namespace: AWS/SQS
+      MetricName: ApproximateNumberOfMessagesVisible
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt JudgeDeadLetterQueue.QueueName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  QueueBacklogAgeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-judge-queue-oldest-age"
+      AlarmDescription: Submissions waiting longer than 60s in SQS judge queue under heavy burst.
+      Namespace: AWS/SQS
+      MetricName: ApproximateAgeOfOldestMessage
+      Dimensions:
+        - Name: QueueName
+          Value: !GetAtt JudgePythonQueue.QueueName
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 60
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - !Ref AlertTopic
+
+  # --- Amazon EventBridge SOAR + 2-Minute DLQ & Zombie PENDING Self-Healing Sweeper ---
+  SecuritySoarLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-soar"
+      Runtime: python3.11
+      Handler: soar_handler.lambda_handler
+      Role: !Ref LabRoleArn
+      Timeout: 20
+      MemorySize: 256
+      Code:
+        S3Bucket: !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+        S3Key: artifacts/lambda.zip
+      Environment:
+        Variables:
+          ARTIFACT_VERSION: !Ref ArtifactVersion
+          DDB_TABLE: !Ref SubmissionsTable
+          DLQ_URL: !Ref JudgeDeadLetterQueue
+          SNS_TOPIC_ARN: !Ref AlertTopic
+          SOAR_VIOLATION_THRESHOLD: "3"
+          SOAR_WINDOW_SEC: "120"
+          SOAR_BAN_SEC: "60"
+          ZOMBIE_TIMEOUT_SEC: "60"
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Tier, Value: Security }
+
+  SecuritySoarEventRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${ProjectName}-soar-security-blocked"
+      Description: Trigger SOAR auto-ban Lambda when a submission is blocked by the sandbox
+      EventPattern:
+        source:
+          - online-judge.security
+        detail-type:
+          - SecurityBlockedSubmission
+      State: ENABLED
+      Targets:
+        - Id: SecuritySoarTarget
+          Arn: !GetAtt SecuritySoarLambdaFunction.Arn
+
+  SecuritySoarEventPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt SecuritySoarLambdaFunction.Arn
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt SecuritySoarEventRule.Arn
+
+  ResilienceSweeperScheduleRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${ProjectName}-resilience-sweeper"
+      Description: Sweep DLQ and stale PENDING submissions every 2 minutes so no contestant hangs indefinitely
+      ScheduleExpression: rate(2 minutes)
+      State: ENABLED
+      Targets:
+        - Id: ResilienceSweeperTarget
+          Arn: !GetAtt SecuritySoarLambdaFunction.Arn
+          Input: '{"action":"sweep"}'
+
+  ResilienceSweeperPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt SecuritySoarLambdaFunction.Arn
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ResilienceSweeperScheduleRule.Arn
+
+  # --- Problem Verification Run Lambda (Single-Function Validate -> Judge -> Publish/Quarantine) ---
+  ProblemWorkflowLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-problem-workflow"
+      Runtime: python3.11
+      Handler: workflow_handler.lambda_handler
+      Role: !Ref LabRoleArn
+      Timeout: 30
+      MemorySize: 512
+      Code:
+        S3Bucket: !ImportValue
+          Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+        S3Key: artifacts/lambda.zip
+      Environment:
+        Variables:
+          ARTIFACT_VERSION: !Ref ArtifactVersion
+          ASSETS_BUCKET: !ImportValue
+            Fn::Sub: "${NetworkStackPrefix}-AssetsBucketName"
+          DDB_TABLE: !Ref SubmissionsTable
+          JUDGE_JS_FN: !Ref JudgeJsLambdaFunction
+          SNS_TOPIC_ARN: !Ref AlertTopic
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Tier, Value: Workflow }
+
+Outputs:
+  AppHttpsUrl:
+    Value: !Sub "https://${ApiGatewayHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  AlbDirectUrl:
+    Value: !Sub "http://${OnlineJudgeALB.DNSName}/api/health"
+  LogsBucketName:
+    Value: !Ref LogsBucket
+  SubmissionsTableName:
+    Value: !Ref SubmissionsTable
+  PythonQueueUrl:
+    Value: !Ref JudgePythonQueue
+  JsQueueUrl:
+    Value: !Ref JudgeJsQueue
+  DlqUrl:
+    Value: !Ref JudgeDeadLetterQueue
+  DashboardName:
+    Value: !Ref CloudWatchDashboard

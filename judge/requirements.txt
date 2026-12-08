@@ -1,0 +1,1 @@
+# Lambda judge uses Python 3.11 standard library and the built-in boto3 runtime only.

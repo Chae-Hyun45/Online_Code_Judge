@@ -1,0 +1,1852 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233b5bdb'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-family='sans-serif' font-size='26' font-weight='700' fill='white'%3ECJ%3C/text%3E%3C/svg%3E" />
+  <title>Code Judge</title>
+  <style>
+    :root {
+      /* Single Point Color System: Deep Indigo (#3B5BDB) */
+      --accent: #3b5bdb;
+      --accent-hover: #2f4ac0;
+      --accent-soft: #eef2ff;
+      --accent-border: #c7d2fe;
+
+      /* Neutral Scale */
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-sub: #f9fafb;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --ink: #111827;
+      --ink-2: #4b5563;
+      --ink-3: #6b7280;
+
+      /* Minimal Verdict-Only Semantics */
+      --ok: #15803d;
+      --ok-soft: #ecfdf5;
+      --err: #dc2626;
+      --err-soft: #fef2f2;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --sec: #4338ca;
+      --sec-soft: #eef2ff;
+
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+      --sans: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      font-feature-settings: "tnum";
+    }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: #ffffff;
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.03em;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand .sub {
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-left: 6px;
+      font-weight: 500;
+    }
+    .header-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-2);
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+    .dot.warn { background: var(--warn); }
+
+    /* Buttons: Single Point Color + Neutral Gray */
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--ink);
+      padding: 7px 13px;
+      border-radius: var(--radius-sm);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    button:hover { background: var(--bg); border-color: var(--border-strong); }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.secondary {
+      background: var(--bg);
+      border-color: transparent;
+      color: var(--ink-2);
+    }
+    button.secondary:hover { background: #e8eaee; color: var(--ink); }
+    button.danger-text { color: var(--err); }
+    button.danger-text:hover { background: var(--err-soft); border-color: #fecaca; }
+    button.ghost { border-color: transparent; background: transparent; color: var(--ink-3); }
+    button.ghost:hover { background: var(--bg); color: var(--ink); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Layout Container */
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 18px 24px 36px 24px;
+    }
+
+    /* Unified Monochrome KPI Strip */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 900px) { .kpi-strip { grid-template-columns: repeat(2, 1fr); } }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .kpi-label { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+      font-variant-numeric: tabular-nums;
+      line-height: 1.3;
+    }
+    .kpi-sub { font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
+    /* ALB Burst Panel */
+    .whoami-bar {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 16px;
+      padding: 16px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+    }
+    .whoami-bar.show { display: flex; }
+    .az-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
+    .az-card {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .bar-track {
+      height: 6px;
+      background: #e9ecef;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.3s ease;
+    }
+    .bar-fill.ok { background: var(--accent); }
+    .bar-fill.warn { background: var(--warn); }
+    .bar-fill.err { background: var(--err); }
+
+    /* Main 2-Column Workspace */
+    main {
+      display: grid;
+      grid-template-columns: minmax(330px, 38%) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+    }
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .card-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+    .sub-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-3);
+      margin: 12px 0 5px 0;
+    }
+    .muted { font-size: 12.5px; color: var(--ink-3); }
+
+    /* Problem List */
+    .problem-list { display: grid; gap: 6px; margin-bottom: 18px; }
+    .prob-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 13px;
+      background: var(--surface-sub);
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .prob-item:hover { background: var(--bg); }
+    .prob-item.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+    }
+    .prob-item strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .diff-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #eceef2;
+      color: var(--ink-2);
+      margin-right: 6px;
+    }
+    .prob-item.active .diff-badge { background: #ffffff; color: var(--accent); }
+    .problem-detail { border-top: 1px solid var(--border); padding-top: 16px; }
+    .problem-detail h2 { margin: 0 0 4px 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    .problem-detail p { margin: 10px 0 12px 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.65; }
+    .io-box {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--ink);
+      white-space: pre-wrap;
+      margin-bottom: 8px;
+    }
+    .sample-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .right-col { display: flex; flex-direction: column; gap: 16px; }
+
+    /* Presets: Clean Uniform Chips */
+    .preset-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .preset-btn {
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      color: var(--ink-2);
+    }
+    .preset-btn:hover { background: var(--bg); color: var(--ink); }
+    .preset-btn.is-active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Clean Code Editor (No macOS dots gimmick) */
+    .editor-shell {
+      background: #1b2028;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid #2b323d;
+    }
+    .editor-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 13px;
+      background: #232933;
+      border-bottom: 1px solid #2e3642;
+    }
+    .editor-filename {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: #c9d1d9;
+    }
+    .byte-counter { font-family: var(--mono); font-size: 11.5px; color: #8b949e; }
+    .byte-counter.warn { color: #f59e0b; }
+    .byte-counter.err { color: #f87171; font-weight: 600; }
+    .editor-wrap { display: grid; grid-template-columns: 42px 1fr; }
+    .editor-gutter {
+      padding: 13px 8px;
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: #6e7681;
+      background: #161b22;
+      user-select: none;
+      overflow: hidden;
+      white-space: pre;
+    }
+    textarea#code-editor {
+      width: 100%;
+      min-height: 235px;
+      background: transparent;
+      color: #e6edf3;
+      border: none;
+      outline: none;
+      padding: 13px;
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.6;
+      resize: vertical;
+      tab-size: 4;
+    }
+    .editor-footer {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 10px;
+      gap: 10px;
+    }
+    kbd {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-2);
+    }
+
+    /* Pipeline Stepper: Clean Flat Steps */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 780px) { .pipeline { grid-template-columns: repeat(2, 1fr); } }
+    .pipe-step {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 11px;
+      transition: background 0.18s, border-color 0.18s;
+    }
+    .pipe-step .p-head { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+    .pipe-step .p-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #e5e8eb;
+      color: var(--ink-2);
+      font-size: 10.5px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .pipe-step .p-name {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .pipe-step .p-state { font-size: 11px; color: var(--ink-3); }
+    .pipe-step.active { background: var(--accent-soft); border-color: var(--accent); }
+    .pipe-step.active .p-num { background: var(--accent); color: #fff; }
+    .pipe-step.active .p-state { color: var(--accent); font-weight: 600; }
+    .pipe-step.done { background: var(--accent-soft); border-color: var(--accent-border); }
+    .pipe-step.done .p-num { background: var(--accent); color: #fff; }
+    .pipe-step.done .p-state { color: var(--accent); font-weight: 600; }
+    .pipe-step.alert { background: var(--err-soft); border-color: #fecaca; }
+    .pipe-step.alert .p-num { background: var(--err); color: #fff; }
+    .pipe-step.alert .p-state { color: var(--err); font-weight: 600; }
+    .pipe-step.warn { background: var(--warn-soft); border-color: #fde68a; }
+    .pipe-step.warn .p-num { background: var(--warn); color: #fff; }
+    .pipe-step.warn .p-state { color: var(--warn); font-weight: 600; }
+
+    /* Segmented Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      background: var(--bg);
+      border-radius: var(--radius-md);
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      flex: 1 1 auto;
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      padding: 7px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .tab-btn:hover { background: rgba(255, 255, 255, 0.6); color: var(--ink); }
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--accent);
+      box-shadow: 0 1px 3px rgba(17, 24, 39, 0.08);
+    }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Filters & Verdict Badges */
+    .filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+    .filter-btn { font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 999px; }
+    .filter-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .st-PENDING { background: var(--accent-soft); color: var(--accent); }
+    .st-ACCEPTED { background: var(--ok-soft); color: var(--ok); }
+    .st-WRONG_ANSWER { background: var(--err-soft); color: var(--err); }
+    .st-TIME_LIMIT_EXCEEDED { background: var(--warn-soft); color: var(--warn); }
+    .st-RUNTIME_ERROR { background: var(--warn-soft); color: var(--warn); }
+    .st-SYSTEM_ERROR { background: var(--warn-soft); color: var(--warn); }
+    .st-SECURITY_BLOCKED { background: var(--sec-soft); color: var(--sec); }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      text-align: left;
+      padding: 10px 9px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--ink-3); font-size: 12px; font-weight: 600; background: var(--surface-sub); }
+    tr:last-child td { border-bottom: none; }
+    td.mono { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .msg-banner {
+      padding: 11px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      margin: 12px 0;
+      font-size: 13px;
+      color: var(--ink);
+    }
+    .tc-bar-wrap { display: flex; align-items: center; gap: 8px; }
+    .tc-bar-bg { width: 70px; height: 5px; background: #e9ecef; border-radius: 999px; overflow: hidden; }
+    .tc-bar-fg { height: 100%; background: var(--accent); border-radius: 999px; }
+
+    /* 2x2 System Status Grid */
+    .sys-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 680px) { .sys-grid { grid-template-columns: 1fr; } }
+    .sys-card {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px 15px;
+    }
+    .sys-card h4 {
+      margin: 0 0 7px 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .sys-tag {
+      font-size: 11px;
+      font-family: var(--mono);
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      background: #eceef2;
+      color: var(--ink-2);
+    }
+    .sys-tag.ok { background: var(--accent-soft); color: var(--accent); }
+    .sys-kv { font-size: 12px; font-family: var(--mono); color: var(--ink-2); line-height: 1.7; }
+    .resilience-box {
+      background: var(--surface-sub);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 15px 16px;
+    }
+    .resilience-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+
+    /* Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(25, 31, 40, 0.4);
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal {
+      width: 370px;
+      max-width: 92vw;
+      background: var(--surface);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(25, 31, 40, 0.14);
+    }
+    .modal h3 { margin: 0 0 14px 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-2); margin-bottom: 5px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: #ffffff;
+      color: var(--ink);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    .err-text { color: var(--err); font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }
+
+    /* Toast */
+    .toast-stack {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      z-index: 60;
+      pointer-events: none;
+    }
+    .toast {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--ink);
+      color: #ffffff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 6px 20px rgba(17, 24, 39, 0.2);
+      white-space: nowrap;
+    }
+    .toast::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+    .toast.ok::before { background: #818cf8; }
+    .toast.err::before { background: #f87171; }
+    .toast.sec::before { background: #a5b4fc; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark">CJ</div>
+        <h1>Code Judge <span class="sub">AWS Isolated Sandbox</span></h1>
+      </div>
+      <div class="header-right">
+        <span class="chip" id="instance-pill"><span class="dot"></span><span>EC2 확인 중</span></span>
+        <button id="btn-whoami-test" class="secondary" type="button">ALB 분산 테스트 (20회)</button>
+        <span class="chip" id="user-pill">비로그인</span>
+        <button id="btn-demo-login" class="primary" type="button">데모 로그인</button>
+        <button id="btn-open-auth" type="button">로그인 · 회원가입</button>
+        <button id="btn-logout" class="secondary" type="button" style="display:none;">로그아웃</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <section class="kpi-strip">
+      <div class="kpi-card">
+        <div class="kpi-label">총 채점 제출</div>
+        <div class="kpi-val" id="kpi-total">-</div>
+        <div class="kpi-sub" id="kpi-users">사용자 -명 · 문제 4개</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">전체 정답률</div>
+        <div class="kpi-val" id="kpi-rate">-</div>
+        <div class="kpi-sub" id="kpi-accepted">정답 통과 -건</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">보안 차단 · TLE</div>
+        <div class="kpi-val" id="kpi-alerts">-</div>
+        <div class="kpi-sub">CW MetricFilter → Alarm → SNS</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">EC2 부하 · 동시 요청</div>
+        <div class="kpi-val" id="kpi-load">-</div>
+        <div class="kpi-sub" id="kpi-host-sub">Load · Mem · Inflight</div>
+      </div>
+    </section>
+
+    <div id="whoami-bar" class="whoami-bar"></div>
+
+    <main>
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">알고리즘 문제</h2>
+          <span class="muted">RDS MySQL</span>
+        </div>
+        <div id="problem-list" class="problem-list"></div>
+        <div id="problem-detail" class="problem-detail"></div>
+      </section>
+
+      <section class="right-col">
+        <div class="card">
+          <div class="card-head">
+            <h2 class="card-title">코드 작성</h2>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <label for="lang-select" class="sr-only">실행 언어</label>
+              <select id="lang-select" style="padding:4px 8px; font-size:12px; border-radius:8px; border:1px solid var(--border); background:var(--surface); color:var(--ink);">
+                <option value="python">Python 3.11</option>
+                <option value="javascript">JavaScript (Node 20)</option>
+              </select>
+              <button id="btn-reset-code" class="ghost" type="button" style="padding:4px 8px; font-size:12px;">초기화</button>
+            </div>
+          </div>
+          <div id="preset-row" class="preset-row"></div>
+          <div class="editor-shell">
+            <div class="editor-topbar">
+              <span id="editor-filename" class="editor-filename">solution.py · Python 3.11</span>
+              <span id="byte-counter" class="byte-counter">0 / 16,384 B</span>
+            </div>
+            <div class="editor-wrap">
+              <div id="editor-gutter" class="editor-gutter" aria-hidden="true">1</div>
+              <label for="code-editor" class="sr-only">제출 코드</label>
+              <textarea id="code-editor" spellcheck="false" placeholder="Python 코드를 입력하세요..."></textarea>
+            </div>
+          </div>
+          <div class="editor-footer">
+            <span id="editor-hint" class="muted">제한 3초 · 256MB · 출력 64KB · AST 화이트리스트 · <kbd>Ctrl/⌘+Enter</kbd></span>
+            <div style="display:flex; gap:8px;">
+              <button id="btn-run" class="secondary" type="button" style="padding:9px 14px;">테스트 실행 (Run)</button>
+              <button id="btn-submit" class="primary" type="button" style="padding:9px 18px;">제출 및 채점</button>
+            </div>
+          </div>
+          <details style="margin-top:10px;">
+            <summary class="muted" style="cursor:pointer; font-size:12.5px; font-weight:600;">커스텀 입력 (Run 전용 · 이력 미저장)</summary>
+            <textarea id="custom-input" spellcheck="false" style="width:100%; min-height:60px; margin-top:6px; font-family:var(--mono); font-size:12px;" placeholder="예제 입력이 자동 채워집니다..."></textarea>
+            <div id="run-output" class="muted" style="margin-top:6px; font-family:var(--mono); font-size:12px; white-space:pre-wrap;"></div>
+          </details>
+        </div>
+
+        <div class="card">
+          <div class="card-head" style="margin-bottom:10px;">
+            <h2 class="card-title">채점 파이프라인</h2>
+            <span class="muted" id="pipe-hint">대기 중</span>
+          </div>
+          <div class="pipeline" id="pipeline-stepper">
+            <div class="pipe-step" data-step="1"><div class="p-head"><span class="p-num">1</span><span class="p-name">API GW · WAF · ALB</span></div><div class="p-state">HTTPS / WAF 403</div></div>
+            <div class="pipe-step" data-step="2"><div class="p-head"><span class="p-num">2</span><span class="p-name">EC2 · DynamoDB</span></div><div class="p-state">PENDING + 24h TTL</div></div>
+            <div class="pipe-step" data-step="3"><div class="p-head"><span class="p-num">3</span><span class="p-name">SQS + DLQ</span></div><div id="pipe-s3-label" class="p-state">SQS python 큐</div></div>
+            <div class="pipe-step" data-step="4"><div class="p-head"><span class="p-num">4</span><span class="p-name">Lambda MicroVM</span></div><div class="p-state">3중 격리 실행</div></div>
+            <div class="pipe-step" data-step="5"><div class="p-head"><span class="p-num">5</span><span class="p-name">RDS · CW/SNS</span></div><div class="p-state">Reconcile · 경보</div></div>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button class="tab-btn active" data-tab="verdict" type="button" role="tab">채점 결과</button>
+            <button class="tab-btn" data-tab="history" type="button" role="tab">제출 이력</button>
+            <button class="tab-btn" data-tab="contest" type="button" role="tab">실시간 대회</button>
+            <button class="tab-btn" data-tab="leaderboard" type="button" role="tab">리더보드</button>
+            <button class="tab-btn" data-tab="system" type="button" role="tab">시스템 · 부하</button>
+            <button class="tab-btn" data-tab="admin" type="button" role="tab">관리자 (출제 · 표절)</button>
+          </div>
+
+          <div id="tab-verdict" class="tab-pane active">
+            <div class="muted">코드를 제출하면 SQS → Lambda 채점 결과를 1초 주기로 조회하며, 파이프라인 단계가 순서대로 갱신됩니다.</div>
+          </div>
+
+          <div id="tab-history" class="tab-pane">
+            <div class="filter-row">
+              <button class="filter-btn active" data-verdict="ALL" type="button">전체</button>
+              <button class="filter-btn" data-verdict="ACCEPTED" type="button">ACCEPTED</button>
+              <button class="filter-btn" data-verdict="WRONG_ANSWER" type="button">WRONG_ANSWER</button>
+              <button class="filter-btn" data-verdict="TIME_LIMIT_EXCEEDED" type="button">TLE</button>
+              <button class="filter-btn" data-verdict="SECURITY_BLOCKED" type="button">SECURITY_BLOCKED</button>
+              <label for="chk-mine" style="margin-left:auto; font-size:12.5px; color:var(--ink-2); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                <input id="chk-mine" type="checkbox" /> 내 제출만
+              </label>
+            </div>
+            <div id="history-body" class="table-wrap"></div>
+          </div>
+
+          <div id="tab-contest" class="tab-pane">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+              <div>
+                <strong id="contest-title" style="font-size:14px;">실시간 코딩 테스트</strong>
+                <div id="contest-desc" class="muted" style="font-size:12px;"></div>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="contest-timer" class="chip">--:--:--</span>
+                <button id="btn-refresh-contest" class="secondary" type="button" style="padding:5px 10px; font-size:12px;">새로고침</button>
+              </div>
+            </div>
+            <div id="contest-problems" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;"></div>
+            <div id="contest-board" class="table-wrap"></div>
+          </div>
+
+          <div id="tab-leaderboard" class="tab-pane table-wrap"></div>
+
+          <div id="tab-system" class="tab-pane">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <span class="muted">연결된 AWS 리소스 및 샌드박스 정책 상태</span>
+              <button id="btn-refresh-sys" class="secondary" type="button" style="padding:5px 10px; font-size:12px;">새로고침</button>
+            </div>
+            <div id="sys-grid" class="sys-grid"></div>
+            <div class="resilience-box">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <strong style="font-size:13.5px;">부하 · 장애 대응 시연</strong>
+                <span class="chip" id="stress-pill">CPU 부하: 대기</span>
+              </div>
+              <div class="muted" style="margin-top:5px;">
+                ASG는 부하 시 <code>Min 2 → Max 6</code>(Step Scaling <code>+2</code>, 45s 고속 부팅) 확장하며, Lambda 동시성 격벽(<code>4+4+2=10</code>)·DB 커넥션 상한(<code>8</code>)·서킷 브레이커(Degraded Mode)·DLQ 자동 종결/Redrive로 연쇄 장애를 차단합니다.
+              </div>
+              <div class="resilience-actions">
+                <button id="btn-stress-start" type="button">CPU 부하 시작 (30초)</button>
+                <button id="btn-stress-stop" class="danger-text" type="button" disabled>부하 중단</button>
+                <button id="btn-burst-panel" type="button">ALB 20회 Burst</button>
+                <button id="btn-ratelimit-test" type="button">Rate Limit (429) 확인</button>
+                <button id="btn-limits-reset" type="button">차단·제한 해제</button>
+                <button id="btn-chaos-dlq" type="button">DLQ 독성 작업 주입</button>
+                <button id="btn-dlq-redrive" type="button">DLQ 복구 (Redrive)</button>
+                <button id="btn-chaos-rds-down" class="danger-text" type="button">RDS 장애 시뮬레이션 (25초)</button>
+                <button id="btn-chaos-rds-up" type="button">RDS 복구 + 지연 동기화</button>
+              </div>
+              <div id="demo-sim-log" class="muted" style="margin-top:10px; font-family:var(--mono); font-size:12px;"></div>
+            </div>
+          </div>
+
+          <div id="tab-admin" class="tab-pane">
+            <div class="muted" style="margin-bottom:8px;">
+              관리자 전용: 테스트케이스를 S3 Assets 버킷에 업로드하고 문제를 <code>VALIDATING</code>(비공개)으로 등록한 뒤,
+              <code>Verification Run Lambda</code> 검증을 통과한 경우에만 <code>PUBLISHED</code>로 공개합니다(실패 시 <code>QUARANTINED</code> 자동 격리, 참가자 제출 통계 비오염).
+            </div>
+            <label for="admin-json" class="muted">문제 JSON</label>
+            <textarea id="admin-json" spellcheck="false" style="width:100%; min-height:200px; font-family:var(--mono); font-size:12px;">{
+  "id": "P9",
+  "title": "두 배 출력",
+  "difficulty": "입문",
+  "description": "정수 N을 입력받아 2N을 출력하세요.",
+  "input_format": "정수 N",
+  "output_format": "2N",
+  "sample_input": "3",
+  "sample_output": "6",
+  "starter_code": "n = int(input())\n",
+  "testcases": [
+    {"input": "3\n", "output": "6\n"},
+    {"input": "-4\n", "output": "-8\n"},
+    {"input": "1000000\n", "output": "2000000\n"}
+  ],
+  "reference_code": "print(int(input()) * 2)\n"
+}</textarea>
+            <div style="display:flex; justify-content:flex-end; margin-top:8px;">
+              <button id="btn-admin-create" class="primary" type="button">등록 + 레퍼런스 검증</button>
+            </div>
+            <div class="resilience-box" style="margin-top:14px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <strong style="font-size:13.5px;">코드 표절 유사도 검사 (AST/토큰 기반)</strong>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <select id="plag-problem" style="padding:4px 8px; font-size:12px; border-radius:6px; border:1px solid var(--border); background:var(--surface); color:var(--ink);">
+                    <option value="P1">P1</option><option value="P2">P2</option><option value="P3">P3</option><option value="P4">P4</option>
+                    <option value="P5">P5</option><option value="P6">P6</option><option value="P7">P7</option><option value="P8">P8</option>
+                  </select>
+                  <button id="btn-plag-check" class="secondary" type="button" style="padding:5px 10px; font-size:12px;">표절 검사 실행</button>
+                </div>
+              </div>
+              <div id="plag-result" class="muted" style="margin-top:8px; font-size:12.5px;">같은 문제 AC 제출 간 변수명 변경까지 탐지합니다 (임계치 80%).</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="auth-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+    <div class="modal">
+      <h3 id="auth-modal-title">로그인 · 회원가입</h3>
+      <form id="auth-form" novalidate>
+        <div id="auth-err" class="err-text"></div>
+        <div class="field">
+          <label for="auth-email">이메일</label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" placeholder="student@example.com" />
+        </div>
+        <div class="field">
+          <label for="auth-password">비밀번호 (8자 이상)</label>
+          <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" />
+        </div>
+        <div class="field">
+          <label for="auth-nickname">닉네임 (회원가입 시 입력)</label>
+          <input id="auth-nickname" name="nickname" type="text" autocomplete="username" placeholder="cloud_architect" />
+        </div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:16px;">
+          <button id="btn-close-auth" class="secondary" type="button">닫기</button>
+          <button id="btn-register" type="button">회원가입</button>
+          <button id="btn-login" class="primary" type="submit">로그인</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="code-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="code-modal-title">
+    <div class="modal" style="max-width:640px;">
+      <h3 id="code-modal-title">제출 코드 상세</h3>
+      <div id="code-modal-meta" class="muted" style="margin-bottom:8px; font-size:12.5px;"></div>
+      <pre id="code-modal-body" class="io-box" style="max-height:340px; overflow:auto; white-space:pre;"></pre>
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button id="btn-close-code-modal" class="secondary" type="button">닫기</button>
+        <button id="btn-restore-code" class="primary" type="button">에디터로 불러오기</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script>
+    const state = {
+      token: localStorage.getItem("oj_token") || "",
+      user: JSON.parse(localStorage.getItem("oj_user") || "null"),
+      problems: [],
+      selectedId: "P1",
+      language: "python",
+      startersByLang: { python: "", javascript: "" },
+      presetsByLang: { python: [], javascript: [] },
+      currentStarter: "",
+      presets: [],
+      activePresetIdx: -1,
+      verdictFilter: "ALL",
+      pollTimer: null,
+      stressTimer: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg, kind = "") {
+      const stack = $("toast-stack");
+      const el = document.createElement("div");
+      el.className = `toast ${kind}`;
+      el.textContent = msg;
+      stack.appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    async function api(path, opts = {}) {
+      const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+      if (state.token) headers["Authorization"] = `Bearer ${state.token}`;
+      const res = await fetch(path, { ...opts, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : data.detail && JSON.stringify(data.detail);
+        const err = new Error(detail || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return data;
+    }
+
+    function updateEditorMeta() {
+      const val = $("code-editor").value;
+      const lines = val.split("\n").length;
+      const nums = [];
+      for (let i = 1; i <= lines; i++) nums.push(i);
+      $("editor-gutter").textContent = nums.join("\n");
+      const bytes = new TextEncoder().encode(val).length;
+      const counter = $("byte-counter");
+      counter.textContent = `${bytes.toLocaleString()} / 16,384 B`;
+      counter.className = "byte-counter" + (bytes > 16384 ? " err" : bytes > 12000 ? " warn" : "");
+    }
+
+    function setPipeline(stage, finalStatus = "") {
+      const steps = document.querySelectorAll("#pipeline-stepper .pipe-step");
+      const defaults = [
+        "HTTPS / 403 게이트",
+        "PENDING + 24h TTL",
+        "SQS 언어별 큐 디스패치",
+        "3중 격리 실행",
+        "Reconcile · 경보",
+      ];
+      steps.forEach((el) => {
+        const idx = Number(el.dataset.step);
+        el.className = "pipe-step";
+        const stEl = el.querySelector(".p-state");
+        if (stage === 0) {
+          stEl.textContent = defaults[idx - 1];
+          return;
+        }
+        if (idx < stage) {
+          el.classList.add("done");
+          stEl.textContent = "완료";
+        } else if (idx === stage) {
+          if (stage === 5 && finalStatus) {
+            if (finalStatus === "SECURITY_BLOCKED") {
+              el.classList.add("alert");
+              stEl.textContent = "CW Alarm → SNS 경보";
+            } else if (finalStatus === "TIME_LIMIT_EXCEEDED") {
+              el.classList.add("warn");
+              stEl.textContent = "TLE Alarm → SNS 경보";
+            } else if (finalStatus === "ACCEPTED") {
+              el.classList.add("done");
+              stEl.textContent = "RDS 반영 완료";
+            } else {
+              el.classList.add("warn");
+              stEl.textContent = `${finalStatus} 기록`;
+            }
+          } else {
+            el.classList.add("active");
+            stEl.textContent = "처리 중...";
+          }
+        }
+      });
+      const hintMap = {
+        0: "대기 중",
+        2: "DynamoDB(PENDING) · SQS 큐 등록 중",
+        4: "Lambda 격리 채점 실행 중",
+        5: finalStatus ? `완료 · ${finalStatus}` : "동기화 완료",
+      };
+      $("pipe-hint").textContent = hintMap[stage] || "실행 중";
+    }
+
+    function updateAuthUI() {
+      if (state.user && state.token) {
+        $("user-pill").textContent = `${state.user.nickname}`;
+        $("btn-demo-login").style.display = "none";
+        $("btn-open-auth").style.display = "none";
+        $("btn-logout").style.display = "inline-block";
+      } else {
+        $("user-pill").textContent = "비로그인";
+        $("btn-demo-login").style.display = "inline-block";
+        $("btn-open-auth").style.display = "inline-block";
+        $("btn-logout").style.display = "none";
+      }
+    }
+
+    function setSession(data) {
+      state.token = data.token;
+      state.user = data.user;
+      localStorage.setItem("oj_token", data.token);
+      localStorage.setItem("oj_user", JSON.stringify(data.user));
+      updateAuthUI();
+      showToast(`${data.user.nickname} 로그인 완료`, "ok");
+    }
+
+    async function loadSystemStatus() {
+      try {
+        const s = await api(`/api/system/status?_=${Date.now()}`);
+        const ec2 = s.ec2;
+        const stats = s.rds.stats;
+        $("instance-pill").innerHTML = `<span class="dot ${ec2.cpu_pressure_pct >= 40 ? "warn" : ""}"></span><span>${escapeHtml(ec2.instance_id)} (${escapeHtml(ec2.az)})</span>`;
+
+        $("kpi-total").textContent = `${stats.total_submissions}건`;
+        $("kpi-users").textContent = `사용자 ${stats.total_users}명 · 문제 ${stats.total_problems}개`;
+        $("kpi-rate").textContent = `${stats.acceptance_rate}%`;
+        $("kpi-accepted").textContent = `정답 통과 ${stats.accepted_submissions}건`;
+        $("kpi-alerts").textContent = `${stats.security_blocked} / ${stats.timeout_count}`;
+        $("kpi-load").textContent = `${ec2.cpu_pressure_pct}%`;
+        const memTxt = ec2.mem_used_pct !== null ? `Mem ${ec2.mem_used_pct}%` : "Mem -";
+        $("kpi-host-sub").textContent = `Load ${ec2.load_avg_1m} · ${memTxt} · Inflight ${ec2.inflight_requests}/${ec2.max_inflight}`;
+
+        const stress = s.stress || {};
+        $("stress-pill").textContent = stress.active
+          ? `CPU 부하 실행 중 (${stress.workers}w · ${stress.remaining_sec}s)`
+          : "CPU 부하: 대기";
+        $("btn-stress-stop").disabled = !stress.active;
+
+        const pool = s.rds.pool || { circuit_state: "CLOSED", active_connections: 0, max_connections: 8, open_remaining_sec: 0 };
+        const cache = s.cache || { mode: "memory-only", hit_rate_pct: 0, hits: 0, misses: 0 };
+        const q = (s.sqs && s.sqs.queues) || { python: { visible: 0, inflight: 0 }, javascript: { visible: 0, inflight: 0 }, dlq: { visible: 0 }, suggested_poll_ms: 1000 };
+        const def = s.defense || { shed_503_count: 0, rate_429_count: 0, lambda_concurrency_bulkhead: { python_sqs: 4, javascript_sqs: 4, interactive_headroom: 2 } };
+        const bh = def.lambda_concurrency_bulkhead || { python_sqs: 4, javascript_sqs: 4, interactive_headroom: 2 };
+
+        $("sys-grid").innerHTML = `
+          <div class="sys-card">
+            <h4>EC2 · ASG (2→6) <span class="sys-tag">${escapeHtml(s.mode.toUpperCase())}</span></h4>
+            <div class="sys-kv">
+              ID: ${escapeHtml(ec2.instance_id)} (${escapeHtml(ec2.az)})<br/>
+              Load(1m): ${ec2.load_avg_1m} / ${ec2.cpu_count} vCPU (${ec2.cpu_pressure_pct}%)<br/>
+              Inflight: ${ec2.inflight_requests} / ${ec2.max_inflight}<br/>
+              방어 카운트: 503 Shed ${def.shed_503_count}건 · 429 ${def.rate_429_count}건
+            </div>
+          </div>
+          <div class="sys-card">
+            <h4>RDS · Circuit Breaker <span class="sys-tag ${s.rds.connected ? "ok" : ""}">${s.rds.connected ? "ONLINE" : "DEGRADED"}</span></h4>
+            <div class="sys-kv">
+              Endpoint: ${escapeHtml(s.rds.host)} (${s.rds.latency_ms}ms)<br/>
+              Circuit: ${escapeHtml(pool.circuit_state)}${pool.open_remaining_sec ? ` (${pool.open_remaining_sec}s)` : ""} · Pool: ${pool.active_connections}/${pool.max_connections}<br/>
+              Submissions: ${stats.total_submissions} · AC: ${stats.accepted_submissions}<br/>
+              Blocked: ${stats.security_blocked} · TLE: ${stats.timeout_count}
+            </div>
+          </div>
+          <div class="sys-card">
+            <h4>Cache · Direct DynamoDB <span class="sys-tag ok">${escapeHtml(cache.mode.toUpperCase())}</span></h4>
+            <div class="sys-kv">
+              Cache Hit: ${cache.hit_rate_pct}% (H:${cache.hits} / M:${cache.misses})<br/>
+              DDB: ${escapeHtml(s.dynamodb.table)} (Judge 직접 갱신)<br/>
+              Logs: ${escapeHtml(s.s3.logs_bucket || "-")} (30d 만료)
+            </div>
+          </div>
+          <div class="sys-card">
+            <h4>SQS · DLQ · Bulkhead <span class="sys-tag">${bh.python_sqs}+${bh.javascript_sqs}+${bh.interactive_headroom}=10</span></h4>
+            <div class="sys-kv">
+              Py 큐: 대기 ${q.python.visible} / 실행 ${q.python.inflight} · JS 큐: 대기 ${q.javascript.visible} / 실행 ${q.javascript.inflight}<br/>
+              DLQ 격리: ${q.dlq.visible}건 · 권장 폴링: ${q.suggested_poll_ms}ms<br/>
+              Limits: ${s.sandbox.timeout_sec}s · ${s.sandbox.memory_limit_mb}MB · ${s.sandbox.rate_limit_per_min}/min
+            </div>
+          </div>
+        `;
+      } catch {
+        $("instance-pill").textContent = "EC2 오프라인";
+      }
+    }
+
+    async function runLoadBalancerTest(count = 20) {
+      const bar = $("whoami-bar");
+      bar.classList.add("show");
+      bar.innerHTML = `<div class="muted">ALB 분산 테스트 (${count}회 병렬 호출) 실행 중...</div>`;
+      const tStart = performance.now();
+      const tasks = Array.from({ length: count }, (_, idx) => {
+        const t0 = performance.now();
+        return api(`/api/whoami?_=${Date.now()}_${idx}`)
+          .then((d) => ({ ok: true, id: d.instance_id, az: d.az, ip: d.private_ip, ms: Math.round(performance.now() - t0) }))
+          .catch((e) => ({ ok: false, id: "ERROR", az: "error", ip: e.message, ms: Math.round(performance.now() - t0) }));
+      });
+      const results = await Promise.all(tasks);
+      const totalMs = Math.round(performance.now() - tStart);
+      const avgMs = Math.round(results.reduce((a, b) => a + b.ms, 0) / results.length);
+
+      const byInst = {};
+      results.forEach((r) => {
+        const key = `${r.id} (${r.az})`;
+        byInst[key] = byInst[key] || { count: 0, ip: r.ip };
+        byInst[key].count += 1;
+      });
+      const cards = Object.entries(byInst).map(([k, v]) => {
+        const pct = Math.round((v.count / results.length) * 100);
+        return `
+          <div class="az-card">
+            <div style="display:flex; justify-content:space-between; gap:8px;">
+              <strong>${escapeHtml(k)}</strong>
+              <span>${v.count}/${results.length} (${pct}%)</span>
+            </div>
+            <div class="muted" style="margin-top:2px;">IP: ${escapeHtml(v.ip)}</div>
+            <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }).join("");
+
+      bar.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong style="font-size:13.5px;">ALB 분산 결과 <span class="muted">(${count}회 병렬 · 총 ${totalMs}ms · 평균 ${avgMs}ms/req)</span></strong>
+          <button type="button" class="secondary" onclick="document.getElementById('whoami-bar').classList.remove('show')" style="padding:4px 9px; font-size:12px;">닫기</button>
+        </div>
+        <div class="az-grid">${cards}</div>
+      `;
+      showToast(`ALB ${count}회 분산 완료 (평균 ${avgMs}ms)`, "ok");
+    }
+
+    async function loadProblems() {
+      state.problems = await api("/api/problems");
+      renderProblemList();
+      if (!$("problem-detail").innerHTML) {
+        await selectProblem(state.selectedId);
+      }
+    }
+
+    function renderProblemList() {
+      $("problem-list").innerHTML = state.problems.map((p) => {
+        const badge = p.user_state === "SOLVED"
+          ? `<span class="status-badge st-ACCEPTED" style="font-size:10px; padding:1px 6px;">AC</span>`
+          : p.user_state === "ATTEMPTED"
+          ? `<span class="status-badge st-WRONG_ANSWER" style="font-size:10px; padding:1px 6px;">시도</span>`
+          : "";
+        return `
+          <div class="prob-item ${p.id === state.selectedId ? "active" : ""}" onclick="selectProblem('${escapeHtml(p.id)}')">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span class="diff-badge">${escapeHtml(p.difficulty)}</span>
+              <strong>${escapeHtml(p.id)}. ${escapeHtml(p.title)}</strong>
+              ${badge}
+            </div>
+            <span class="muted">${p.acceptance_rate}% (${p.accepted_submissions}/${p.total_submissions})</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function selectProblem(pid) {
+      state.selectedId = pid;
+      state.activePresetIdx = -1;
+      renderProblemList();
+      const p = await api(`/api/problems/${encodeURIComponent(pid)}`);
+      state.startersByLang = {
+        python: p.starter_code || "",
+        javascript: p.starter_code_js || "",
+      };
+      state.presetsByLang = p.presets_by_language || { python: p.presets || [], javascript: [] };
+      $("problem-detail").innerHTML = `
+        <h2>${escapeHtml(p.id)}. ${escapeHtml(p.title)}</h2>
+        <div class="muted">난이도 ${escapeHtml(p.difficulty)} · 제한 ${(p.time_limit_ms / 1000).toFixed(1)}초</div>
+        <p>${escapeHtml(p.description)}</p>
+        <div class="sub-label">입력 형식</div>
+        <div class="io-box">${escapeHtml(p.input_format)}</div>
+        <div class="sub-label">출력 형식</div>
+        <div class="io-box">${escapeHtml(p.output_format)}</div>
+        <div class="sample-grid">
+          <div>
+            <div class="sub-label">예제 입력</div>
+            <div class="io-box">${escapeHtml(p.sample_input)}</div>
+          </div>
+          <div>
+            <div class="sub-label">예제 출력</div>
+            <div class="io-box">${escapeHtml(p.sample_output)}</div>
+          </div>
+        </div>
+      `;
+      $("custom-input").value = p.sample_input || "";
+      $("run-output").textContent = "";
+      applyLanguageView(state.language);
+    }
+
+    function applyLanguageView(lang) {
+      state.language = lang === "javascript" ? "javascript" : "python";
+      state.activePresetIdx = -1;
+      state.presets = state.presetsByLang[state.language] || [];
+      state.currentStarter = state.startersByLang[state.language] || "";
+      const isJs = state.language === "javascript";
+      $("editor-filename").textContent = isJs ? "solution.js · Node.js 20" : "solution.py · Python 3.11";
+      $("code-editor").placeholder = isJs
+        ? "JavaScript 코드를 입력하세요 (표준 입력은 readInput() 사용)..."
+        : "Python 코드를 입력하세요...";
+      $("editor-hint").innerHTML = isJs
+        ? '제한 3초 · 192MB · 출력 64KB · 모듈 차단 + VM 격리 · <code>readInput()</code> · <kbd>Ctrl/⌘+Enter</kbd>'
+        : '제한 3초 · 256MB · 출력 64KB · AST 화이트리스트 · <kbd>Ctrl/⌘+Enter</kbd>';
+      $("pipe-s3-label").textContent = `SQS ${state.language} 큐`;
+      $("code-editor").value = state.currentStarter;
+      updateEditorMeta();
+      renderPresets();
+    }
+
+    function renderPresets() {
+      $("preset-row").innerHTML = state.presets.map((pr, idx) => {
+        const active = idx === state.activePresetIdx ? "is-active" : "";
+        return `<button class="preset-btn ${active}" type="button" onclick="applyPreset(${idx})">${escapeHtml(pr.label)}</button>`;
+      }).join("");
+    }
+
+    window.applyPreset = (idx) => {
+      if (state.presets[idx]) {
+        state.activePresetIdx = idx;
+        $("code-editor").value = state.presets[idx].code;
+        updateEditorMeta();
+        renderPresets();
+        showToast(`프리셋 적용: ${state.presets[idx].label}`);
+      }
+    };
+    window.selectProblem = selectProblem;
+
+    function renderVerdict(data) {
+      const badge = `<span class="status-badge st-${escapeHtml(data.status)}">${escapeHtml(data.status)}</span>`;
+      const isPending = data.status === "PENDING";
+      const total = Math.max(1, Number(data.total_count || 0));
+      const passed = Number(data.passed_count || 0);
+      const pct = isPending ? 25 : Math.round((passed / total) * 100);
+      const barCls = data.status === "ACCEPTED" ? "ok"
+        : data.status === "TIME_LIMIT_EXCEEDED" ? "warn"
+        : isPending ? "" : "err";
+
+      const percText = data.status === "ACCEPTED" && data.percentile
+        ? ` · ⚡ 상위 ${Math.max(1, Math.round(100 - data.percentile.faster_than_pct + 1))}% (${data.percentile.faster_than_pct}%보다 빠름, 평균 ${data.percentile.avg_time_ms}ms)`
+        : "";
+      const verifBadge = data.is_verification && data.problem_status
+        ? ` · 출제상태: ${data.problem_status}`
+        : "";
+      const summary = isPending
+        ? `SQS → Lambda 채점 대기/진행 중 (대기열 ${Number(data.queue_depth || 0)}건 · 폴링 ${((Number(data.suggested_poll_ms) || 1000) / 1000).toFixed(0)}s)`
+        : `통과 ${passed}/${data.total_count} (${pct}%) · 최대 ${data.max_time_ms}ms${percText}${verifBadge}`;
+
+      const rows = (data.results || []).map((r) => {
+        const timePct = Math.min(100, Math.max(4, Math.round((Number(r.elapsed_ms || 0) / 3000) * 100)));
+        return `
+          <tr>
+            <td class="mono">#${escapeHtml(r.tc_id)}</td>
+            <td><span class="status-badge st-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></td>
+            <td class="mono">
+              <div class="tc-bar-wrap">
+                <span>${r.elapsed_ms}ms</span>
+                <div class="tc-bar-bg"><div class="tc-bar-fg" style="width:${timePct}%"></div></div>
+              </div>
+            </td>
+            <td class="mono">${r.status === "WRONG_ANSWER"
+              ? `<div><span style="color:var(--ok);">기대:</span> ${escapeHtml(r.expected_preview)}</div><div><span style="color:var(--err);">출력:</span> ${escapeHtml(r.actual_preview)}</div>`
+              : (r.error ? escapeHtml(r.error) : `예상: ${escapeHtml(r.expected_preview)} / 출력: ${escapeHtml(r.actual_preview)}`)}</td>
+          </tr>
+        `;
+      }).join("");
+
+      $("tab-verdict").innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; align-items:center; gap:8px;">${badge}<span class="diff-badge">${escapeHtml(data.language === "javascript" ? "Node 20" : "Python 3.11")}</span><span class="muted" style="font-family:var(--mono);">${escapeHtml(data.submission_id).slice(0, 12)}</span></div>
+          <div class="muted" style="font-weight:600;">${escapeHtml(summary)}</div>
+        </div>
+        <div class="bar-track"><div class="bar-fill ${barCls}" style="width:${pct}%"></div></div>
+        <div class="msg-banner">${escapeHtml(data.message || "")}</div>
+        ${rows ? `<div class="table-wrap"><table><thead><tr><th>TC</th><th>결과</th><th>실행시간</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+      `;
+    }
+
+    async function submitCode() {
+      if (!state.token) {
+        $("auth-modal").classList.add("show");
+        $("auth-err").textContent = "제출하려면 먼저 로그인해 주세요.";
+        return;
+      }
+      const code = $("code-editor").value;
+      if (!code.trim()) return showToast("코드를 입력해 주세요.", "err");
+      if (new TextEncoder().encode(code).length > 16384) {
+        return showToast("코드 크기가 16KB 제한을 초과했습니다.", "err");
+      }
+      if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; }
+
+      activateTab("verdict");
+      $("btn-submit").disabled = true;
+      setPipeline(2);
+      try {
+        const sub = await api("/api/submit", {
+          method: "POST",
+          body: JSON.stringify({ problem_id: state.selectedId, code, language: state.language }),
+        });
+        setPipeline(4);
+        renderVerdict({ submission_id: sub.submission_id, language: state.language, status: "PENDING", message: `채점 대기열(DynamoDB + SQS ${state.language} 큐)에 등록되었습니다.` });
+        await pollStatus(sub.submission_id);
+      } catch (err) {
+        setPipeline(0);
+        $("tab-verdict").innerHTML = `<div class="msg-banner" style="border-color:var(--err); color:var(--err);">${escapeHtml(err.message)}</div>`;
+        showToast(err.message, "err");
+        $("btn-submit").disabled = false;
+      }
+    }
+
+    async function pollStatus(submissionId) {
+      let attempts = 0;
+      if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; }
+      const tick = async () => {
+        attempts += 1;
+        try {
+          const data = await api(`/api/status/${encodeURIComponent(submissionId)}?_=${Date.now()}`);
+          renderVerdict(data);
+          if (data.status !== "PENDING" || attempts >= 25) {
+            state.pollTimer = null;
+            $("btn-submit").disabled = false;
+            setPipeline(5, data.status);
+            if (data.is_verification) {
+              showToast(data.problem_status === "PUBLISHED" ? "출제 검증 통과 · 문제 공개(PUBLISHED)" : "출제 검증 실패 · 자동 격리(QUARANTINED)", data.problem_status === "PUBLISHED" ? "ok" : "err");
+            } else if (data.status === "ACCEPTED") showToast("정답 통과 (ACCEPTED)", "ok");
+            else if (data.status === "SECURITY_BLOCKED") showToast("보안 정책 차단 · CW Alarm → SNS 경보", "sec");
+            else if (data.status === "TIME_LIMIT_EXCEEDED") showToast("실행 시간 초과 (TLE)", "err");
+            else if (data.status === "SYSTEM_ERROR") showToast("시스템/DLQ 격리 종결 (SYSTEM_ERROR)", "err");
+            loadProblems();
+            loadHistory();
+            loadLeaderboard();
+            loadSystemStatus();
+            return;
+          }
+          const serverHint = Number(data.suggested_poll_ms) || 1000;
+          const backoff = attempts > 10 ? 4000 : attempts > 5 ? 2000 : 1000;
+          state.pollTimer = setTimeout(tick, Math.min(5000, Math.max(serverHint, backoff)));
+        } catch (err) {
+          state.pollTimer = null;
+          $("btn-submit").disabled = false;
+          showToast(err.message, "err");
+        }
+      };
+      await tick();
+    }
+
+    async function loadHistory() {
+      const mine = $("chk-mine").checked;
+      if (mine && !state.token) {
+        $("history-body").innerHTML = `<div class="muted">내 제출만 보려면 로그인해 주세요.</div>`;
+        return;
+      }
+      const params = new URLSearchParams();
+      if (state.verdictFilter !== "ALL") params.set("verdict", state.verdictFilter);
+      if (mine) params.set("mine", "1");
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      try {
+        const rows = await api(`/api/submissions${qs}`);
+        if (!rows.length) {
+          $("history-body").innerHTML = `<div class="muted">조건에 맞는 제출 기록이 없습니다.</div>`;
+          return;
+        }
+        $("history-body").innerHTML = `
+          <table>
+            <thead><tr><th>사용자</th><th>문제</th><th>언어</th><th>판정</th><th>통과</th><th>시간</th><th>제출 시각</th><th>코드</th></tr></thead>
+            <tbody>
+              ${rows.map((r) => `
+                <tr>
+                  <td><strong>${escapeHtml(r.nickname)}</strong></td>
+                  <td>${escapeHtml(r.problem_id)}. ${escapeHtml(r.problem_title)}</td>
+                  <td><span class="diff-badge">${escapeHtml(r.language === "javascript" ? "JS" : "Py")}</span></td>
+                  <td><span class="status-badge st-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></td>
+                  <td class="mono">${r.passed_count}/${r.total_count}</td>
+                  <td class="mono">${r.max_time_ms}ms</td>
+                  <td class="mono">${escapeHtml(r.created_at)}</td>
+                  <td><button class="ghost" type="button" style="padding:2px 8px; font-size:11.5px;" onclick="viewSubmissionCode('${escapeHtml(r.submission_id)}')">보기</button></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      } catch (err) {
+        $("history-body").innerHTML = `<div class="err-text">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function loadLeaderboard() {
+      const rows = await api("/api/leaderboard");
+      if (!rows.length) {
+        $("tab-leaderboard").innerHTML = `<div class="muted">아직 집계된 리더보드 데이터가 없습니다.</div>`;
+        return;
+      }
+      $("tab-leaderboard").innerHTML = `
+        <table>
+          <thead><tr><th>순위</th><th>닉네임</th><th>해결 문제</th><th>정답 / 총 제출</th><th>평균 실행시간</th></tr></thead>
+          <tbody>
+            ${rows.map((r, i) => `
+              <tr>
+                <td class="mono">${i + 1}</td>
+                <td><strong>${escapeHtml(r.nickname)}</strong></td>
+                <td class="mono">${r.solved_count}</td>
+                <td class="mono">${r.accepted_submissions} / ${r.total_submissions}</td>
+                <td class="mono">${r.avg_time_ms !== null ? r.avg_time_ms + "ms" : "-"}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function activateTab(name) {
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+    }
+
+    async function startCpuStress() {
+      if (!state.token) return showToast("먼저 데모 로그인을 해주세요.", "err");
+      try {
+        const res = await api("/api/demo/stress", {
+          method: "POST",
+          body: JSON.stringify({ duration_sec: 30, workers: 2 }),
+        });
+        $("demo-sim-log").textContent = `[CPU Stress] ${res.instance_id} (${res.az}) · ${res.workers} workers · ${res.duration_sec}초 후 자동 종료`;
+        showToast(`CPU 부하 시작 (${res.instance_id}, 30초)`, "ok");
+        await loadSystemStatus();
+        if (state.stressTimer) clearInterval(state.stressTimer);
+        state.stressTimer = setInterval(async () => {
+          await loadSystemStatus();
+          if ($("btn-stress-stop").disabled) {
+            clearInterval(state.stressTimer);
+            state.stressTimer = null;
+          }
+        }, 3000);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function stopCpuStress() {
+      if (!state.token) return;
+      try {
+        await api("/api/demo/stress", { method: "DELETE" });
+        if (state.stressTimer) clearInterval(state.stressTimer);
+        state.stressTimer = null;
+        $("demo-sim-log").textContent = "[CPU Stress] 부하 프로세스가 종료되었습니다.";
+        showToast("CPU 부하 중단 완료", "ok");
+        await loadSystemStatus();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function runCustomCode() {
+      if (!state.token) {
+        $("auth-modal").classList.add("show");
+        $("auth-err").textContent = "테스트 실행하려면 먼저 로그인해 주세요.";
+        return;
+      }
+      const code = $("code-editor").value;
+      if (!code.trim()) return showToast("코드를 입력해 주세요.", "err");
+      const outEl = $("run-output");
+      outEl.textContent = "실행 중...";
+      $("btn-run").disabled = true;
+      try {
+        const res = await api("/api/run", {
+          method: "POST",
+          body: JSON.stringify({ code, language: state.language, custom_input: $("custom-input").value }),
+        });
+        outEl.textContent = res.status === "OK"
+          ? `[OK · ${res.elapsed_ms}ms]\n${res.stdout || "(출력 없음)"}`
+          : `[${res.status} · ${res.elapsed_ms}ms]\n${res.error || ""}`;
+        const details = $("custom-input").closest("details");
+        if (details) details.open = true;
+      } catch (err) {
+        outEl.textContent = `[오류] ${err.message}`;
+        showToast(err.message, "err");
+      } finally {
+        $("btn-run").disabled = false;
+      }
+    }
+
+    let modalCodePayload = { code: "", language: "python" };
+    window.viewSubmissionCode = async (subId) => {
+      if (!state.token) return showToast("제출 코드를 보려면 로그인해 주세요.", "err");
+      try {
+        const row = await api(`/api/submissions/${encodeURIComponent(subId)}`);
+        modalCodePayload = { code: row.code || "", language: row.language || "python" };
+        const perc = row.percentile ? ` · 평균 ${row.percentile.avg_time_ms}ms (${row.percentile.faster_than_pct}%보다 빠름)` : "";
+        $("code-modal-meta").textContent = `${row.problem_id} · ${row.language} · ${row.status} (${row.passed_count}/${row.total_count}) · ${row.max_time_ms}ms${perc}`;
+        $("code-modal-body").textContent = row.code || "";
+        $("code-modal").classList.add("show");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    };
+
+    let contestEndMs = 0;
+    function tickContestClock() {
+      if (!contestEndMs) return;
+      const diff = Math.max(0, Math.floor((contestEndMs - Date.now()) / 1000));
+      const h = String(Math.floor(diff / 3600)).padStart(2, "0");
+      const m = String(Math.floor((diff % 3600) / 60)).padStart(2, "0");
+      const s = String(diff % 60).padStart(2, "0");
+      $("contest-timer").textContent = diff > 0 ? `남은 시간 ${h}:${m}:${s}` : "대회 종료";
+    }
+
+    async function loadContest() {
+      try {
+        const list = await api("/api/contests");
+        if (!list.length) {
+          $("contest-board").innerHTML = `<div class="muted">진행 중인 대회가 없습니다.</div>`;
+          return;
+        }
+        const c = list[0];
+        const board = await api(`/api/contests/${encodeURIComponent(c.id)}/scoreboard`);
+        $("contest-title").textContent = `${c.title} [${c.state}]`;
+        $("contest-desc").textContent = `${c.description} (오답 페널티 ${c.penalty_minutes}분)`;
+        contestEndMs = Date.parse(c.ends_at.replace(" ", "T") + "Z");
+        tickContestClock();
+        if (!state.contestClock) state.contestClock = setInterval(tickContestClock, 1000);
+        $("contest-problems").innerHTML = c.problem_ids.map((pid) =>
+          `<button class="preset-btn" type="button" onclick="selectProblem('${escapeHtml(pid)}')">문제 ${escapeHtml(pid)} 풀기</button>`
+        ).join("");
+        if (!board.rows.length) {
+          $("contest-board").innerHTML = `<div class="muted">대회 시간 내 제출이 아직 없습니다. 위 문제 버튼을 눌러 첫 AC를 기록해 보세요!</div>`;
+          return;
+        }
+        $("contest-board").innerHTML = `
+          <table>
+            <thead><tr><th>순위</th><th>참가자</th><th>해결</th><th>페널티(분)</th>${c.problem_ids.map((pid) => `<th>${escapeHtml(pid)}</th>`).join("")}</tr></thead>
+            <tbody>
+              ${board.rows.map((r) => `
+                <tr>
+                  <td class="mono">#${r.rank}</td>
+                  <td><strong>${escapeHtml(r.nickname)}</strong></td>
+                  <td class="mono">${r.solved_count}/${c.problem_ids.length}</td>
+                  <td class="mono">${r.total_penalty_min}</td>
+                  ${c.problem_ids.map((pid) => {
+                    const cell = r.problems[pid] || { status: "NONE", attempts: 0 };
+                    if (cell.status === "AC") return `<td><span class="status-badge st-ACCEPTED">O (${cell.time_min}m${cell.attempts > 1 ? ` +${cell.attempts - 1}` : ""})</span></td>`;
+                    if (cell.status === "WA") return `<td><span class="status-badge st-WRONG_ANSWER">X (-${cell.attempts})</span></td>`;
+                    return `<td class="muted">-</td>`;
+                  }).join("")}
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        `;
+      } catch (err) {
+        $("contest-board").innerHTML = `<div class="muted">대회 정보를 불러올 수 없습니다: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    async function runPlagiarismCheck() {
+      if (!state.token) return showToast("먼저 관리자(데모) 로그인을 해주세요.", "err");
+      const pid = $("plag-problem").value;
+      $("plag-result").textContent = "유사도 분석 중...";
+      try {
+        const res = await api(`/api/admin/plagiarism?problem_id=${encodeURIComponent(pid)}&threshold=0.8`);
+        if (!res.flagged_pairs.length) {
+          $("plag-result").textContent = `${pid} 검사 완료 (${res.checked_users}명 AC): 임계치 ${res.threshold_pct}% 이상 표절 의심 쌍 없음.`;
+          return;
+        }
+        $("plag-result").innerHTML = `
+          <div style="margin-bottom:6px; color:var(--err); font-weight:600;">${pid} 표절 의심 ${res.flagged_pairs.length}쌍 발견 (${res.checked_users}명 검사)</div>
+          ${res.flagged_pairs.map((p) =>
+            `<div class="mono" style="font-size:12px;">• [${escapeHtml(p.language)}] ${escapeHtml(p.user_a.nickname)} ↔ ${escapeHtml(p.user_b.nickname)} — 유사도 <strong>${p.similarity_pct}%</strong></div>`
+          ).join("")}
+        `;
+      } catch (err) {
+        $("plag-result").textContent = `오류: ${err.message}`;
+        showToast(err.message, "err");
+      }
+    }
+
+    async function createProblem() {
+      if (!state.token) return showToast("먼저 데모(관리자) 로그인을 해주세요.", "err");
+      let body;
+      try {
+        body = JSON.parse($("admin-json").value);
+      } catch (err) {
+        return showToast(`JSON 형식 오류: ${err.message}`, "err");
+      }
+      try {
+        const res = await api("/api/admin/problems", { method: "POST", body: JSON.stringify(body) });
+        showToast(`${res.problem_id} 등록 · TC ${res.testcase_count}개 S3 업로드 완료, 레퍼런스 검증 중`, "ok");
+        activateTab("verdict");
+        $("btn-submit").disabled = true;
+        setPipeline(4);
+        renderVerdict({ submission_id: res.validation_submission_id, status: "PENDING", message: "레퍼런스 정답으로 테스트케이스 검증 중..." });
+        await pollStatus(res.validation_submission_id);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function runRateLimitDemo() {
+      if (!state.token) return showToast("먼저 데모 로그인을 해주세요.", "err");
+      $("demo-sim-log").textContent = "[Rate Limit] 연속 요청으로 429 차단 확인 중...";
+      let accepted = 0;
+      let blocked = 0;
+      for (let i = 0; i < 22; i++) {
+        try {
+          await api("/api/submit", {
+            method: "POST",
+            body: JSON.stringify({ problem_id: "P1", code: "print(1)\n" }),
+          });
+          accepted += 1;
+        } catch (err) {
+          if (err.status === 429) {
+            blocked += 1;
+            $("demo-sim-log").textContent = `[Rate Limit 차단 확인] ${accepted}회 접수 후 429 응답: ${err.message}`;
+            showToast(`429 Rate Limit 차단 확인 (${accepted}회 후)`, "sec");
+            break;
+          }
+          $("demo-sim-log").textContent = `[오류] ${err.message}`;
+          break;
+        }
+      }
+      if (!blocked) {
+        $("demo-sim-log").textContent = `[참고] ${accepted}회 모두 통과`;
+      }
+    }
+
+    async function resetUserLimitsDemo() {
+      if (!state.token) return showToast("먼저 데모(관리자) 로그인을 해주세요.", "err");
+      try {
+        const res = await api("/api/admin/limits/reset", {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        $("demo-sim-log").textContent = `[차단·제한 해제] user_id=${res.user_id}의 SOAR 쿨다운 및 429 Rate Limit 카운터가 초기화되었습니다.`;
+        showToast("SOAR 차단 및 Rate Limit이 해제되었습니다.", "ok");
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function injectDlqPoisonDemo() {
+      if (!state.token) return showToast("먼저 데모(관리자) 로그인을 해주세요.", "err");
+      try {
+        const res = await api("/api/admin/chaos/dlq-poison", {
+          method: "POST",
+          body: JSON.stringify({ problem_id: state.selectedId || "P1", language: state.language }),
+        });
+        $("demo-sim-log").textContent = `[DLQ Chaos] 독성 작업 투입 (${res.submission_id.slice(0, 12)}) → 재시도 실패 후 DLQ 격리 및 SYSTEM_ERROR 자동 종결 확인 중...`;
+        activateTab("verdict");
+        $("btn-submit").disabled = true;
+        await pollStatus(res.submission_id);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function redriveDlqDemo() {
+      if (!state.token) return showToast("먼저 데모(관리자) 로그인을 해주세요.", "err");
+      try {
+        const res = await api("/api/admin/dlq/redrive", { method: "POST" });
+        if (!res.redriven) {
+          $("demo-sim-log").textContent = "[DLQ Redrive] 현재 DLQ에 격리된 메시지가 없습니다.";
+          return showToast("DLQ에 재처리할 메시지가 없습니다.");
+        }
+        const firstId = res.submission_ids[0];
+        $("demo-sim-log").textContent = `[DLQ Redrive] ${res.redriven}건 본 큐 재투입 완료 (${firstId.slice(0, 12)}) → 정상 채점 복구 중...`;
+        showToast(`DLQ ${res.redriven}건 재처리 시작`, "ok");
+        activateTab("verdict");
+        $("btn-submit").disabled = true;
+        await pollStatus(firstId);
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    async function toggleRdsOutageDemo(durationSec) {
+      if (!state.token) return showToast("먼저 데모(관리자) 로그인을 해주세요.", "err");
+      try {
+        const res = await api("/api/admin/chaos/rds-outage", {
+          method: "POST",
+          body: JSON.stringify({ duration_sec: durationSec }),
+        });
+        if (durationSec > 0) {
+          $("demo-sim-log").textContent = `[Degraded Mode] RDS 서킷 브레이커 OPEN (${durationSec}s) — 문제 열람·테스트 실행·코드 제출은 무중단 지속됩니다.`;
+          showToast(`RDS 장애 시뮬레이션 시작 (${durationSec}초, Degraded Mode)`, "sec");
+        } else {
+          $("demo-sim-log").textContent = `[RDS 복구] 서킷 브레이커 CLOSED · 장애 중 누적 제출 ${res.replayed_submissions}건 RDS 지연 동기화 완료.`;
+          showToast(`RDS 복구 완료 (누적 제출 ${res.replayed_submissions}건 동기화)`, "ok");
+          loadHistory();
+          loadLeaderboard();
+        }
+        await loadSystemStatus();
+        await loadProblems();
+      } catch (err) {
+        showToast(err.message, "err");
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activateTab(btn.dataset.tab);
+        if (btn.dataset.tab === "history") loadHistory();
+        if (btn.dataset.tab === "contest") loadContest();
+        if (btn.dataset.tab === "leaderboard") loadLeaderboard();
+        if (btn.dataset.tab === "system") loadSystemStatus();
+      });
+    });
+
+    document.querySelectorAll(".filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".filter-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.verdictFilter = btn.dataset.verdict;
+        loadHistory();
+      });
+    });
+    $("chk-mine").addEventListener("change", loadHistory);
+
+    $("code-editor").addEventListener("input", () => {
+      state.activePresetIdx = -1;
+      renderPresets();
+      updateEditorMeta();
+    });
+    $("code-editor").addEventListener("scroll", () => {
+      $("editor-gutter").scrollTop = $("code-editor").scrollTop;
+    });
+    $("code-editor").addEventListener("keydown", (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        const el = e.target;
+        const start = el.selectionStart;
+        el.value = el.value.slice(0, start) + "    " + el.value.slice(el.selectionEnd);
+        el.selectionStart = el.selectionEnd = start + 4;
+        updateEditorMeta();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        submitCode();
+      }
+    });
+
+    $("lang-select").addEventListener("change", (e) => applyLanguageView(e.target.value));
+    $("btn-reset-code").addEventListener("click", () => {
+      state.activePresetIdx = -1;
+      $("code-editor").value = state.currentStarter;
+      renderPresets();
+      updateEditorMeta();
+      showToast("기본 코드로 초기화되었습니다.");
+    });
+    $("btn-whoami-test").addEventListener("click", () => runLoadBalancerTest(20));
+    $("btn-burst-panel").addEventListener("click", () => runLoadBalancerTest(20));
+    $("btn-refresh-sys").addEventListener("click", loadSystemStatus);
+    $("btn-stress-start").addEventListener("click", startCpuStress);
+    $("btn-stress-stop").addEventListener("click", stopCpuStress);
+    $("btn-ratelimit-test").addEventListener("click", runRateLimitDemo);
+    $("btn-limits-reset").addEventListener("click", resetUserLimitsDemo);
+    $("btn-chaos-dlq").addEventListener("click", injectDlqPoisonDemo);
+    $("btn-dlq-redrive").addEventListener("click", redriveDlqDemo);
+    $("btn-chaos-rds-down").addEventListener("click", () => toggleRdsOutageDemo(25));
+    $("btn-chaos-rds-up").addEventListener("click", () => toggleRdsOutageDemo(0));
+    $("btn-admin-create").addEventListener("click", createProblem);
+    $("btn-run").addEventListener("click", runCustomCode);
+    $("btn-refresh-contest").addEventListener("click", loadContest);
+    $("btn-plag-check").addEventListener("click", runPlagiarismCheck);
+    $("btn-close-code-modal").addEventListener("click", () => $("code-modal").classList.remove("show"));
+    $("btn-restore-code").addEventListener("click", () => {
+      $("lang-select").value = modalCodePayload.language;
+      applyLanguageView(modalCodePayload.language);
+      $("code-editor").value = modalCodePayload.code;
+      updateEditorMeta();
+      $("code-modal").classList.remove("show");
+      showToast("제출 코드를 에디터로 불러왔습니다.", "ok");
+    });
+    $("btn-submit").addEventListener("click", submitCode);
+    $("btn-demo-login").addEventListener("click", async () => {
+      try {
+        setSession(await api("/api/auth/demo", { method: "POST" }));
+      } catch (err) { showToast(err.message, "err"); }
+    });
+    $("btn-open-auth").addEventListener("click", () => {
+      $("auth-err").textContent = "";
+      $("auth-modal").classList.add("show");
+    });
+    $("btn-close-auth").addEventListener("click", () => $("auth-modal").classList.remove("show"));
+    $("btn-logout").addEventListener("click", () => {
+      state.token = "";
+      state.user = null;
+      localStorage.removeItem("oj_token");
+      localStorage.removeItem("oj_user");
+      updateAuthUI();
+      showToast("로그아웃되었습니다.");
+    });
+    $("auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ email: $("auth-email").value, password: $("auth-password").value }),
+        });
+        setSession(res);
+        $("auth-modal").classList.remove("show");
+      } catch (err) { $("auth-err").textContent = err.message; }
+    });
+    $("btn-register").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            email: $("auth-email").value,
+            password: $("auth-password").value,
+            nickname: $("auth-nickname").value,
+          }),
+        });
+        setSession(res);
+        $("auth-modal").classList.remove("show");
+      } catch (err) { $("auth-err").textContent = err.message; }
+    });
+
+    updateAuthUI();
+    updateEditorMeta();
+    loadSystemStatus();
+    loadProblems();
+    loadHistory();
+    loadLeaderboard();
+  </script>
+</body>
+</html>
