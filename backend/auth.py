@@ -24,6 +24,28 @@ DEMO_USER = {
     "password": "demo1234!",
 }
 
+DEMO_USERS = [
+    {
+        "key": "student",
+        "email": DEMO_USER["email"],
+        "nickname": DEMO_USER["nickname"],
+        "password": DEMO_USER["password"],
+    },
+    {
+        "key": "tester2",
+        "email": "tester2@judge.dev",
+        "nickname": "cloud_tester2",
+        "password": DEMO_USER["password"],
+    },
+    {
+        "key": "tester3",
+        "email": "tester3@judge.dev",
+        "nickname": "cloud_tester3",
+        "password": DEMO_USER["password"],
+    },
+]
+DEMO_USERS_BY_KEY = {u["key"]: u for u in DEMO_USERS}
+
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password using bcrypt (or stdlib PBKDF2 in offline test envs)."""

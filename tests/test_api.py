@@ -445,3 +445,26 @@ def test_bounded_db_pool_and_ttl_cache(tmp_path, monkeypatch):
             assert resp.headers.get("Retry-After") == "2"
         finally:
             db._pool_sem.release()
+
+
+def test_demo_multi_user_switching_and_isolated_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("SUBMIT_RATE_LIMIT_PER_MIN", "1")
+    with _make_client(tmp_path, monkeypatch) as client:
+        u1 = client.post("/api/auth/demo", json={"account": "student"}).json()
+        u2 = client.post("/api/auth/demo", json={"account": "tester2"}).json()
+        u3 = client.post("/api/auth/demo", json={"account": "tester3"}).json()
+        assert u1["user"]["nickname"] == "aws_student"
+        assert u1["user"]["is_admin"] is True
+        assert u2["user"]["nickname"] == "cloud_tester2"
+        assert u2["user"]["is_admin"] is False
+        assert u3["user"]["nickname"] == "cloud_tester3"
+        assert u3["user"]["is_admin"] is False
+        assert len({u1["user"]["id"], u2["user"]["id"], u3["user"]["id"]}) == 3
+        assert client.post("/api/auth/demo", json={"account": "unknown"}).status_code == 404
+
+        h1 = {"Authorization": f"Bearer {u1['token']}"}
+        h2 = {"Authorization": f"Bearer {u2['token']}"}
+        assert client.post("/api/submit", headers=h1, json={"problem_id": "P1", "code": "print(1)\n"}).status_code == 202
+        assert client.post("/api/submit", headers=h1, json={"problem_id": "P1", "code": "print(1)\n"}).status_code == 429
+        # Switching to tester2 keeps rate-limit / SOAR isolation per user.
+        assert client.post("/api/submit", headers=h2, json={"problem_id": "P1", "code": "print(1)\n"}).status_code == 202

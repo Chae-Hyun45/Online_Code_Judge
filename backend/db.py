@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
-from backend.auth import DEMO_USER, hash_password
+from backend.auth import DEMO_USER, DEMO_USERS, hash_password
 from backend.cache import TTLCache
 from backend.problems_seed import PROBLEMS_SEED
 
@@ -324,15 +324,16 @@ class Database:
                     ),
                 )
 
-            self._exec(
-                cur,
-                f"{insert_ignore} INTO users (email, password_hash, nickname) VALUES (%s, %s, %s)",
-                (
-                    DEMO_USER["email"],
-                    hash_password(DEMO_USER["password"]),
-                    DEMO_USER["nickname"],
-                ),
-            )
+            for du in DEMO_USERS:
+                self._exec(
+                    cur,
+                    f"{insert_ignore} INTO users (email, password_hash, nickname) VALUES (%s, %s, %s)",
+                    (
+                        du["email"],
+                        hash_password(du["password"]),
+                        du["nickname"],
+                    ),
+                )
 
             now_utc = datetime.now(timezone.utc)
             self._exec(
@@ -347,7 +348,7 @@ class Database:
                     "AWS 클라우드 알고리즘 코딩 테스트 (Live)",
                     "4개 문제를 시간 내에 해결하는 실시간 ICPC 방식 코딩 테스트입니다. 오답 제출마다 20분 페널티가 부과됩니다.",
                     "P1,P2,P5,P6",
-                    (now_utc - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S"),
+                    (now_utc - timedelta(seconds=5)).strftime("%Y-%m-%d %H:%M:%S"),
                     (now_utc + timedelta(hours=2)).strftime("%Y-%m-%d %H:%M:%S"),
                     20,
                 ),

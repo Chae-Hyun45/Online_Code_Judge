@@ -16,13 +16,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Literal, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Body, Depends, FastAPI, HTTPException, Request, status
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from backend.auth import (
     DEMO_USER,
+    DEMO_USERS,
+    DEMO_USERS_BY_KEY,
     create_access_token,
     decode_access_token,
     hash_password,
@@ -93,6 +95,10 @@ class DlqPoisonRequest(BaseModel):
 
 class LimitResetRequest(BaseModel):
     user_id: Optional[int] = Field(None, ge=1)
+
+
+class DemoLoginRequest(BaseModel):
+    account: Optional[str] = Field(None, max_length=64)
 
 
 class TestcaseIn(BaseModel):
@@ -472,6 +478,17 @@ def create_app(
         if str(user.get("email") or "").lower() not in admin_emails:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다.")
 
+    def _auth_payload(user: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "token": _issue_user_token(user),
+            "user": {
+                "id": user["id"],
+                "email": user["email"],
+                "nickname": user["nickname"],
+                "is_admin": str(user.get("email") or "").lower() in admin_emails,
+            },
+        }
+
     @application.get("/api/health")
     def health(deep: bool = False):
         mode = "local" if application.state.is_local else "aws"
@@ -735,10 +752,7 @@ def create_app(
         if application.state.db.get_user_by_email(email):
             raise HTTPException(status_code=409, detail="이미 가입된 이메일입니다.")
         user = application.state.db.create_user(email, hash_password(body.password), nickname)
-        return {
-            "token": _issue_user_token(user),
-            "user": {"id": user["id"], "email": user["email"], "nickname": user["nickname"]},
-        }
+        return _auth_payload(user)
 
     @application.post("/api/auth/login")
     def login(body: LoginRequest) -> Dict[str, Any]:
@@ -746,26 +760,34 @@ def create_app(
         user = application.state.db.get_user_by_email(email)
         if not user or not verify_password(body.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="이메일 또는 비밀번호가 올바르지 않습니다.")
-        return {
-            "token": _issue_user_token(user),
-            "user": {"id": user["id"], "email": user["email"], "nickname": user["nickname"]},
-        }
+        return _auth_payload(user)
 
     @application.post("/api/auth/demo")
-    def demo_login() -> Dict[str, Any]:
+    def demo_login(
+        account: Optional[str] = None,
+        body: Optional[DemoLoginRequest] = Body(default=None),
+    ) -> Dict[str, Any]:
         if os.environ.get("ENABLE_DEMO_LOGIN", "1") != "1":
             raise HTTPException(status_code=403, detail="데모 로그인이 비활성화되어 있습니다.")
+        selected_key = ((body.account if body and body.account else account) or "student").strip().lower()
+        target = DEMO_USERS_BY_KEY.get(selected_key) or next(
+            (u for u in DEMO_USERS if u["email"].lower() == selected_key),
+            None,
+        )
+        if not target:
+            raise HTTPException(status_code=404, detail="존재하지 않는 데모 계정입니다.")
         try:
-            user = application.state.db.get_user_by_email(DEMO_USER["email"])
+            user = application.state.db.get_user_by_email(target["email"])
         except DatabaseUnavailableError:
             # Stateless demo fallback keeps live demos functional even during simulated RDS outage.
-            user = {"id": 1, "email": DEMO_USER["email"], "nickname": DEMO_USER["nickname"]}
+            user = {
+                "id": DEMO_USERS.index(target) + 1,
+                "email": target["email"],
+                "nickname": target["nickname"],
+            }
         if not user:
             raise HTTPException(status_code=500, detail="데모 계정이 초기화되지 않았습니다.")
-        return {
-            "token": _issue_user_token(user),
-            "user": {"id": user["id"], "email": user["email"], "nickname": user["nickname"]},
-        }
+        return _auth_payload(user)
 
     @application.get("/api/problems")
     def list_problems(

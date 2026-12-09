@@ -274,14 +274,57 @@
     }
     .muted { font-size: 12.5px; color: var(--ink-3); }
 
-    /* Problem List */
-    .problem-list { display: grid; gap: 6px; margin-bottom: 18px; }
+    /* Problem Card & Dropdown Popover */
+    .problem-card { position: relative; }
+    .prob-nav { display: inline-flex; align-items: center; gap: 6px; }
+    button.prob-nav-btn {
+      padding: 8px 14px;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.25;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--ink);
+    }
+    button.prob-nav-btn:hover {
+      background: var(--bg);
+      border-color: var(--accent);
+      color: var(--ink);
+    }
+    #btn-problem-menu[aria-expanded="true"] {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    #btn-prev-prob,
+    #btn-next-prob {
+      padding: 7px 12px;
+      font-size: 16px;
+      min-width: 36px;
+    }
+    .problem-dropdown {
+      display: none;
+      position: absolute;
+      left: 20px;
+      right: 20px;
+      top: 64px;
+      z-index: 25;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: 0 12px 28px rgba(17, 24, 39, 0.12);
+      padding: 12px;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+    .problem-dropdown.open { display: block; }
+    .problem-list { display: grid; gap: 8px; }
     .prob-item {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 11px 13px;
+      padding: 13px 15px;
       background: var(--surface-sub);
       border: 1px solid transparent;
       border-radius: var(--radius-md);
@@ -293,7 +336,7 @@
       background: var(--accent-soft);
       border-color: var(--accent-border);
     }
-    .prob-item strong { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .prob-item strong { font-size: 14.5px; font-weight: 600; color: var(--ink); }
     .diff-badge {
       display: inline-block;
       font-size: 11px;
@@ -305,7 +348,7 @@
       margin-right: 6px;
     }
     .prob-item.active .diff-badge { background: #ffffff; color: var(--accent); }
-    .problem-detail { border-top: 1px solid var(--border); padding-top: 16px; }
+    .problem-detail { padding-top: 2px; }
     .problem-detail h2 { margin: 0 0 4px 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
     .problem-detail p { margin: 10px 0 12px 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.65; }
     .io-box {
@@ -654,6 +697,11 @@
         <span class="chip" id="instance-pill"><span class="dot"></span><span>EC2 확인 중</span></span>
         <button id="btn-whoami-test" class="secondary" type="button">ALB 분산 테스트 (20회)</button>
         <span class="chip" id="user-pill">비로그인</span>
+        <select id="demo-user-select" aria-label="사용자 전환" style="display:none; padding:6px 10px; font-size:12px; font-weight:600; border-radius:var(--radius-sm); border:1px solid var(--border-strong); background:var(--surface); color:var(--ink); cursor:pointer;">
+          <option value="student">aws_student (관리자)</option>
+          <option value="tester2">cloud_tester2</option>
+          <option value="tester3">cloud_tester3</option>
+        </select>
         <button id="btn-demo-login" class="primary" type="button">데모 로그인</button>
         <button id="btn-open-auth" type="button">로그인 · 회원가입</button>
         <button id="btn-logout" class="secondary" type="button" style="display:none;">로그아웃</button>
@@ -688,12 +736,19 @@
     <div id="whoami-bar" class="whoami-bar"></div>
 
     <main>
-      <section class="card">
-        <div class="card-head">
-          <h2 class="card-title">알고리즘 문제</h2>
-          <span class="muted">RDS MySQL</span>
+      <section class="card problem-card">
+        <div class="card-head" style="margin-bottom:10px;">
+          <button id="btn-problem-menu" class="secondary prob-nav-btn" type="button" aria-expanded="false" aria-controls="problem-dropdown">
+            문제 목록 (<span id="problem-count">0</span>) ▾
+          </button>
+          <div class="prob-nav">
+            <button id="btn-prev-prob" class="secondary prob-nav-btn" type="button" title="이전 문제" aria-label="이전 문제">‹</button>
+            <button id="btn-next-prob" class="secondary prob-nav-btn" type="button" title="다음 문제" aria-label="다음 문제">›</button>
+          </div>
         </div>
-        <div id="problem-list" class="problem-list"></div>
+        <div id="problem-dropdown" class="problem-dropdown" role="region" aria-label="문제 목록">
+          <div id="problem-list" class="problem-list"></div>
+        </div>
         <div id="problem-detail" class="problem-detail"></div>
       </section>
 
@@ -755,7 +810,7 @@
             <button class="tab-btn" data-tab="contest" type="button" role="tab">실시간 대회</button>
             <button class="tab-btn" data-tab="leaderboard" type="button" role="tab">리더보드</button>
             <button class="tab-btn" data-tab="system" type="button" role="tab">시스템 · 부하</button>
-            <button class="tab-btn" data-tab="admin" type="button" role="tab">관리자 (출제 · 표절)</button>
+            <button id="tab-btn-admin" class="tab-btn" data-tab="admin" type="button" role="tab" style="display:none;">관리자 (출제 · 표절)</button>
           </div>
 
           <div id="tab-verdict" class="tab-pane active">
@@ -1019,17 +1074,48 @@
       $("pipe-hint").textContent = hintMap[stage] || "실행 중";
     }
 
+    const DEMO_EMAIL_TO_KEY = {
+      "demo@judge.dev": "student",
+      "tester2@judge.dev": "tester2",
+      "tester3@judge.dev": "tester3",
+    };
+
     function updateAuthUI() {
+      const sel = $("demo-user-select");
+      const userPill = $("user-pill");
+      const adminBtn = $("tab-btn-admin");
+      const isAdmin = Boolean(
+        state.user &&
+        state.token &&
+        (state.user.is_admin === true ||
+          (state.user.is_admin === undefined && (state.user.email || "").toLowerCase() === "demo@judge.dev"))
+      );
+      if (adminBtn) adminBtn.style.display = isAdmin ? "" : "none";
+      if (!isAdmin && $("tab-admin") && $("tab-admin").classList.contains("active")) {
+        activateTab("verdict");
+      }
+
       if (state.user && state.token) {
-        $("user-pill").textContent = `${state.user.nickname}`;
+        const demoKey = DEMO_EMAIL_TO_KEY[(state.user.email || "").toLowerCase()] || "";
         $("btn-demo-login").style.display = "none";
         $("btn-open-auth").style.display = "none";
         $("btn-logout").style.display = "inline-block";
+        if (demoKey && sel) {
+          userPill.style.display = "none";
+          sel.style.display = "inline-block";
+          sel.value = demoKey;
+        } else {
+          userPill.style.display = "inline-flex";
+          userPill.textContent = `${state.user.nickname}`;
+          if (sel) sel.style.display = "none";
+        }
       } else {
-        $("user-pill").textContent = "비로그인";
+        userPill.style.display = "inline-flex";
+        userPill.textContent = "비로그인";
         $("btn-demo-login").style.display = "inline-block";
         $("btn-open-auth").style.display = "inline-block";
         $("btn-logout").style.display = "none";
+        if (sel) sel.style.display = "none";
       }
     }
 
@@ -1164,7 +1250,20 @@
       }
     }
 
+    function setProblemDropdown(open) {
+      const dd = $("problem-dropdown");
+      const btn = $("btn-problem-menu");
+      if (!dd || !btn) return;
+      dd.classList.toggle("open", Boolean(open));
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
     function renderProblemList() {
+      $("problem-count").textContent = String(state.problems.length);
+      const curIdx = state.problems.findIndex((p) => p.id === state.selectedId);
+      $("btn-prev-prob").disabled = curIdx <= 0;
+      $("btn-next-prob").disabled = curIdx < 0 || curIdx >= state.problems.length - 1;
+
       $("problem-list").innerHTML = state.problems.map((p) => {
         const badge = p.user_state === "SOLVED"
           ? `<span class="status-badge st-ACCEPTED" style="font-size:10px; padding:1px 6px;">AC</span>`
@@ -1185,6 +1284,7 @@
     }
 
     async function selectProblem(pid) {
+      setProblemDropdown(false);
       state.selectedId = pid;
       state.activePresetIdx = -1;
       renderProblemList();
@@ -1194,9 +1294,18 @@
         javascript: p.starter_code_js || "",
       };
       state.presetsByLang = p.presets_by_language || { python: p.presets || [], javascript: [] };
+      const meta = state.problems.find((x) => x.id === pid);
+      const stateBadge = meta && meta.user_state === "SOLVED"
+        ? ` <span class="status-badge st-ACCEPTED" style="font-size:10px; padding:1px 6px;">AC</span>`
+        : meta && meta.user_state === "ATTEMPTED"
+        ? ` <span class="status-badge st-WRONG_ANSWER" style="font-size:10px; padding:1px 6px;">시도</span>`
+        : "";
+      const rateTxt = meta ? ` · 정답률 ${meta.acceptance_rate}% (${meta.accepted_submissions}/${meta.total_submissions})` : "";
       $("problem-detail").innerHTML = `
-        <h2>${escapeHtml(p.id)}. ${escapeHtml(p.title)}</h2>
-        <div class="muted">난이도 ${escapeHtml(p.difficulty)} · 제한 ${(p.time_limit_ms / 1000).toFixed(1)}초</div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+          <h2 style="margin:0;">${escapeHtml(p.id)}. ${escapeHtml(p.title)}</h2>${stateBadge}
+        </div>
+        <div class="muted">난이도 ${escapeHtml(p.difficulty)} · 제한 ${(p.time_limit_ms / 1000).toFixed(1)}초${rateTxt}</div>
         <p>${escapeHtml(p.description)}</p>
         <div class="sub-label">입력 형식</div>
         <div class="io-box">${escapeHtml(p.input_format)}</div>
@@ -1232,7 +1341,7 @@
         ? '제한 3초 · 192MB · 출력 64KB · 모듈 차단 + VM 격리 · <code>readInput()</code> · <kbd>Ctrl/⌘+Enter</kbd>'
         : '제한 3초 · 256MB · 출력 64KB · AST 화이트리스트 · <kbd>Ctrl/⌘+Enter</kbd>';
       $("pipe-s3-label").textContent = `SQS ${state.language} 큐`;
-      $("code-editor").value = state.currentStarter;
+      $("code-editor").value = "";
       updateEditorMeta();
       renderPresets();
     }
@@ -1566,7 +1675,7 @@
                   <td class="mono">${r.total_penalty_min}</td>
                   ${c.problem_ids.map((pid) => {
                     const cell = r.problems[pid] || { status: "NONE", attempts: 0 };
-                    if (cell.status === "AC") return `<td><span class="status-badge st-ACCEPTED">O (${cell.time_min}m${cell.attempts > 1 ? ` +${cell.attempts - 1}` : ""})</span></td>`;
+                    if (cell.status === "AC") return `<td><span class="status-badge st-ACCEPTED">O (${cell.time_min}m${cell.attempts > 1 ? ` · 오답${cell.attempts - 1}` : ""})</span></td>`;
                     if (cell.status === "WA") return `<td><span class="status-badge st-WRONG_ANSWER">X (-${cell.attempts})</span></td>`;
                     return `<td class="muted">-</td>`;
                   }).join("")}
@@ -1767,10 +1876,10 @@
     $("lang-select").addEventListener("change", (e) => applyLanguageView(e.target.value));
     $("btn-reset-code").addEventListener("click", () => {
       state.activePresetIdx = -1;
-      $("code-editor").value = state.currentStarter;
+      $("code-editor").value = "";
       renderPresets();
       updateEditorMeta();
-      showToast("기본 코드로 초기화되었습니다.");
+      showToast("코드를 비웠습니다.");
     });
     $("btn-whoami-test").addEventListener("click", () => runLoadBalancerTest(20));
     $("btn-burst-panel").addEventListener("click", () => runLoadBalancerTest(20));
@@ -1800,7 +1909,26 @@
     $("btn-demo-login").addEventListener("click", async () => {
       try {
         setSession(await api("/api/auth/demo", { method: "POST" }));
+        loadProblems();
+        loadHistory();
+        loadLeaderboard();
       } catch (err) { showToast(err.message, "err"); }
+    });
+    $("demo-user-select").addEventListener("change", async (e) => {
+      const account = e.target.value;
+      if (!account) return;
+      try {
+        setSession(await api("/api/auth/demo", {
+          method: "POST",
+          body: JSON.stringify({ account }),
+        }));
+        loadProblems();
+        loadHistory();
+        loadLeaderboard();
+      } catch (err) {
+        showToast(err.message, "err");
+        updateAuthUI();
+      }
     });
     $("btn-open-auth").addEventListener("click", () => {
       $("auth-err").textContent = "";
@@ -1839,6 +1967,29 @@
         setSession(res);
         $("auth-modal").classList.remove("show");
       } catch (err) { $("auth-err").textContent = err.message; }
+    });
+
+    $("btn-problem-menu").addEventListener("click", (e) => {
+      e.stopPropagation();
+      setProblemDropdown(!$("problem-dropdown").classList.contains("open"));
+    });
+    $("btn-prev-prob").addEventListener("click", () => {
+      const idx = state.problems.findIndex((p) => p.id === state.selectedId);
+      if (idx > 0) selectProblem(state.problems[idx - 1].id);
+    });
+    $("btn-next-prob").addEventListener("click", () => {
+      const idx = state.problems.findIndex((p) => p.id === state.selectedId);
+      if (idx >= 0 && idx < state.problems.length - 1) selectProblem(state.problems[idx + 1].id);
+    });
+    document.addEventListener("click", (e) => {
+      const dd = $("problem-dropdown");
+      const btn = $("btn-problem-menu");
+      if (dd && dd.classList.contains("open") && !dd.contains(e.target) && !btn.contains(e.target)) {
+        setProblemDropdown(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") setProblemDropdown(false);
     });
 
     updateAuthUI();
