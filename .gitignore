@@ -8,7 +8,7 @@ build/
 *.pem
 *.ppk
 .DS_Store
-online-judge-deploy.zip
+*.zip
 클라우드 컴퓨팅 기말 copy.pdf
 docs/videos/
 Online_Code_Judge_발표용.html
