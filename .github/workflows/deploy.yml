@@ -1,171 +1,60 @@
-name: Deploy Online Code Judge
+name: Deploy Presentation to GitHub Pages
 
 on:
   push:
     branches:
       - main
     paths:
-      - "backend/**"
-      - "frontend/**"
-      - "judge/**"
-      - "judge_js/**"
-      - "infra/**"
-      - "testcases/**"
-      - "scripts/deploy.sh"
+      - "Online_Code_Judge_발표용.html"
+      - "docs/videos/part*.mp4"
       - ".github/workflows/deploy.yml"
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
-    inputs:
-      env:
-        description: "Deployment environment"
-        type: choice
-        options:
-          - dev
-          - prod
-        default: dev
-      alert_email:
-        description: "SNS alert email address (optional)"
-        type: string
-        required: false
-        default: ""
-      seed_demo_data:
-        description: "Run scripts/seed_demo_data.py after deploy"
-        type: boolean
-        required: false
-        default: false
-
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  test:
-    name: Test
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-          cache: "pip"
-
-      - name: Set up Node.js 20
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Install dependencies
+      - name: Assemble GitHub Pages site
         run: |
-          python -m pip install --upgrade pip
-          pip install -r backend/requirements.txt pytest httpx pyyaml
+          mkdir -p _site/docs/videos
+          cp Online_Code_Judge_발표용.html _site/index.html
+          cp \
+            docs/videos/part1_architecture_iac.mp4 \
+            docs/videos/part2_edge_alb_asg.mp4 \
+            docs/videos/part3_sqs_lambda_ddb.mp4 \
+            docs/videos/part4_resilience_soar_gmail.mp4 \
+            _site/docs/videos/
+          touch _site/.nojekyll
 
-      - name: Run pytest
-        run: python -m pytest -v
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
 
   deploy:
-    name: Deploy to AWS
-    needs: test
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    needs: build
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Check AWS credentials
-        id: creds
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        run: |
-          if [[ -n "${AWS_ACCESS_KEY_ID}" && -n "${AWS_SECRET_ACCESS_KEY}" ]]; then
-            echo "configured=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "configured=false" >> "${GITHUB_OUTPUT}"
-            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-              echo "::error::AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY repository secrets are required for manual deploy."
-              exit 1
-            else
-              echo "::notice::AWS credentials not configured in repository secrets; skipping deploy on push."
-            fi
-          fi
-
-      - name: Configure AWS credentials
-        if: steps.creds.outputs.configured == 'true'
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
-          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
-
-      - name: Deploy CloudFormation stacks and artifacts
-        if: steps.creds.outputs.configured == 'true'
-        env:
-          PROJECT_NAME: ${{ vars.PROJECT_NAME || 'online-judge' }}
-          ENV: ${{ inputs.env || vars.ENV || 'dev' }}
-          KEY_NAME: ${{ vars.KEY_NAME || 'vockey' }}
-          ALERT_EMAIL: ${{ inputs.alert_email || secrets.ALERT_EMAIL || '' }}
-          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-          JWT_SECRET: ${{ secrets.JWT_SECRET }}
-          ORIGIN_VERIFY_SECRET: ${{ secrets.ORIGIN_VERIFY_SECRET }}
-          LAB_ROLE_ARN: ${{ vars.LAB_ROLE_ARN || '' }}
-          LAB_INSTANCE_PROFILE_NAME: ${{ vars.LAB_INSTANCE_PROFILE_NAME || '' }}
-        run: bash scripts/deploy.sh
-
-      - name: Export stack outputs and write summary
-        id: outputs
-        if: steps.creds.outputs.configured == 'true'
-        env:
-          PROJECT_NAME: ${{ vars.PROJECT_NAME || 'online-judge' }}
-          AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
-        run: |
-          STACK_NAME="${PROJECT_NAME}-platform"
-          get_output() {
-            aws cloudformation describe-stacks \
-              --region "${AWS_REGION}" \
-              --stack-name "${STACK_NAME}" \
-              --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" \
-              --output text
-          }
-
-          APP_URL="$(get_output AppHttpsUrl)"
-          ALB_DIRECT_URL="$(get_output AlbDirectUrl)"
-          DASHBOARD_NAME="$(get_output DashboardName)"
-
-          echo "app_url=${APP_URL}" >> "${GITHUB_OUTPUT}"
-
-          {
-            echo "## Deployment Summary (${STACK_NAME})"
-            echo ""
-            echo "- **API Gateway HTTPS URL**: ${APP_URL}"
-            echo "- **ALB Direct URL (403)**: ${ALB_DIRECT_URL}"
-            echo "- **CloudWatch Dashboard**: https://${AWS_REGION}.console.aws.amazon.com/cloudwatch/home?region=${AWS_REGION}#dashboards:name=${DASHBOARD_NAME}"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Wait for health endpoint and seed demo data
-        if: steps.creds.outputs.configured == 'true' && inputs.seed_demo_data == true
-        env:
-          APP_URL: ${{ steps.outputs.outputs.app_url }}
-        run: |
-          for i in $(seq 1 24); do
-            if curl -fsS "${APP_URL}/api/health" >/dev/null 2>&1; then
-              echo "Health endpoint is ready."
-              break
-            fi
-            echo "Waiting for ${APP_URL}/api/health (${i}/24)..."
-            sleep 10
-          done
-          python3 scripts/seed_demo_data.py "${APP_URL}"
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

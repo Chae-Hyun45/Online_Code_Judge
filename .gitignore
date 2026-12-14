@@ -10,5 +10,8 @@ build/
 .DS_Store
 *.zip
 클라우드 컴퓨팅 기말 copy.pdf
-docs/videos/
-Online_Code_Judge_발표용.html
+docs/videos/*
+!docs/videos/part1_architecture_iac.mp4
+!docs/videos/part2_edge_alb_asg.mp4
+!docs/videos/part3_sqs_lambda_ddb.mp4
+!docs/videos/part4_resilience_soar_gmail.mp4
