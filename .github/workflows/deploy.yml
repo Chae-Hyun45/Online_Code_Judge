@@ -68,7 +68,7 @@ jobs:
           pip install -r backend/requirements.txt pytest httpx pyyaml
 
       - name: Run pytest
-        run: pytest -v
+        run: python -m pytest -v
 
   deploy:
     name: Deploy to AWS
@@ -84,7 +84,26 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check AWS credentials
+        id: creds
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [[ -n "${AWS_ACCESS_KEY_ID}" && -n "${AWS_SECRET_ACCESS_KEY}" ]]; then
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+            if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+              echo "::error::AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY repository secrets are required for manual deploy."
+              exit 1
+            else
+              echo "::notice::AWS credentials not configured in repository secrets; skipping deploy on push."
+            fi
+          fi
+
       - name: Configure AWS credentials
+        if: steps.creds.outputs.configured == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -93,6 +112,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
 
       - name: Deploy CloudFormation stacks and artifacts
+        if: steps.creds.outputs.configured == 'true'
         env:
           PROJECT_NAME: ${{ vars.PROJECT_NAME || 'online-judge' }}
           ENV: ${{ inputs.env || vars.ENV || 'dev' }}
@@ -107,6 +127,7 @@ jobs:
 
       - name: Export stack outputs and write summary
         id: outputs
+        if: steps.creds.outputs.configured == 'true'
         env:
           PROJECT_NAME: ${{ vars.PROJECT_NAME || 'online-judge' }}
           AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
@@ -135,7 +156,7 @@ jobs:
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: Wait for health endpoint and seed demo data
-        if: inputs.seed_demo_data == true
+        if: steps.creds.outputs.configured == 'true' && inputs.seed_demo_data == true
         env:
           APP_URL: ${{ steps.outputs.outputs.app_url }}
         run: |
