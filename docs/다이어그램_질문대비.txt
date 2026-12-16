@@ -1,0 +1,259 @@
+Online Code Judge — 다이어그램(p.5) 질문 대비
+영상 위치: 영상1=p.6 / 영상2=p.13 / 영상3=p.19 / 영상4=p.28
+
+
+============================================================
+PART 1. 다이어그램(p.5)에서 나올 가능성 높은 질문 (우선순위순)
+============================================================
+
+[Q1] 왜 Lambda를 VPC 밖에 두고 SQS·DLQ까지 연결했나요? 실제 코드도 있나요?
+     (p.3, p.15~18, p.21, 영상3)
+
+  - VPC 밖 배치 이유 : VPC 안에 두면 ENI 연결로 초기 실행이 느려지고,
+                       코드 실행 중 해킹 시 내부 DB망에 닿을 위험 차단
+  - SQS를 쓴 이유    : EC2가 202로 즉시 응답(웹 서버 보호) + Python/JS 동시성 4+4 분리
+  - DLQ를 쓴 이유    : 2회 실패 작업 격리로 정상 채점 지연 방지 + 수정 후 Redrive 100% 복구
+  - 실제 구현 코드   :
+    · 큐 전송 (p.16)   : backend/store.py (312줄) -> sqs.send_message
+    · DLQ 격리·경보    : infra/02-platform.yaml (174~185줄 maxReceiveCount: 2 / 1021줄)
+    · 재투입 복구(p.21): backend/store.py (683~731줄 redrive_dlq), backend/app.py (718줄)
+    · 2분 주기 감시    : judge/soar_handler.py (53줄 _sweep_dlq_and_zombies)
+
+
+[Q2] 오토 스케일링(ASG) 서버 개수 증감(2->4->6, 다시 감소) 기준이 뭔가요?
+     (p.12, 영상2)
+
+  - 최소 2대 / 기본 2대 / 최대 6대 (2대씩 증설·축소)
+  - 증가(Scale-out) : CPU 40% 초과 또는 응답 1.5초 지연이 3분 지속되면 2->4->6대로 증설
+  - 감소(Scale-in)  : 부하가 빠지고 쿨다운 후 정상 수준으로 내려오면 6->4->2대로 축소(최소 2대 유지)
+  - 최대 6대 이유   : EC2당 DB 풀 8개 x 6대 = 48개로 소형 RDS 한도(66연결) 보호
+
+
+[Q3] DynamoDB와 RDS(MySQL)를 왜 둘 다 썼나요? 장애 시 정합성은요?
+     (p.16, p.22, 영상3·4)
+
+  - 역할 분리 : DynamoDB = Lambda 결과 고속 기록(ConditionExpression 1회 멱등성)
+                RDS      = 회원·문제·대회 순위·표절 등 관계형 통계 조회
+  - 장애 대비 : RDS 끊기면 25초 회로 차단기로 DynamoDB+캐시 연속 채점 -> 복구 시 자동 동기화
+
+
+[Q4] CloudFront 대신 API Gateway를 쓴 이유와, WAF /api/submit 예외는 안전하나요?
+     (p.4, p.9, p.10, 영상2)
+
+  - API Gateway 이유 : Learner Lab에서 CloudFront 생성이 제한돼 HTTPS 진입점 +
+                       비밀 헤더(X-Origin-Verify) 자동 주입 용도로 대체 설계
+  - /api/submit 예외 : 학생 코드에 따옴표·SELECT 키워드가 들어가 WAF 오탐 방지 목적.
+                       대신 백엔드 SQL 파라미터 바인딩 + Lambda 3중 샌드박스로 이중 방어
+
+
+[Q5] Systems Manager(SSM)와 Secrets Manager는 각각 어디에 썼나요?
+     (p.4, p.5, p.6, p.27, 영상1)
+
+  - SSM Session Manager : SSH 22번 포트·Bastion 없이 Private EC2에 웹 터미널 접속 (p.4)
+  - SSM Parameter Store : 최신 AMI ID·환경 설정값 분리 조회 (p.5)
+  - Secrets Manager     : DB 암호, JWT 키, X-Origin-Verify 비밀 헤더 암호화 보관 (p.6, p.27)
+
+
+[Q6] CloudWatch와 SNS를 실제로 어떻게 연동해서 썼나요?
+     (p.25, p.26, 영상4)
+
+  - CloudWatch : 통합 대시보드(CPU·Lambda·보안차단) + 경보 10개 + Logs Insights 집계
+  - SNS 연동   : 보안 차단 1건 이상 -> CloudWatch ALARM 전환 -> SNS로 관리자 Gmail 즉시 발송
+
+
+[Q7] 개발환경 NAT 1개 · RDS Single-AZ는 단일 장애점(SPOF) 아닌가요?
+     (p.8, p.22, p.27)
+
+  - 맞습니다. 개발환경(dev)에서는 Learner Lab 상한과 상시 과금을 줄이기 위해 단일 NAT를 썼고,
+    템플릿 조건 분기로 운영(prod) 전환 시 NAT 2개 + RDS Multi-AZ로 바로 이중화되게 설계했습니다.
+
+
+[Q8] EventBridge 아래 SOAR / Sweeper와 Workflow Lambda는 무슨 역할인가요?
+     (p.5, p.23, p.24, 영상4)
+
+  - SOAR Lambda     : 보안 차단 3회 누적 시 60초간 403 자동 차단 (p.23)
+  - Sweeper Lambda  : EventBridge로 2분마다 실행돼 미처리/DLQ 작업 감시·정리 (p.5)
+  - Workflow Lambda : 관리자 새 문제 출제 시 테스트케이스 자동 검증 통과 후 공개 (p.24)
+
+
+[Q9] 처음 아무것도 없는 AWS(또는 Learner Lab)에서 초기 세팅·배포는 어떻게 하나요?
+     (p.6, p.27, scripts/deploy.sh)
+
+  - 1단계(자격증명·비밀값): aws configure로 Lab 세션 키 설정 후 DB/JWT/Origin 암호 생성
+  - 2단계(네트워크 먼저) : 01-network.yaml 배포 -> VPC 6서브넷과 Assets S3 버킷 먼저 생성
+  - 3단계(아티팩트 업로드): backend.zip(오프라인 Linux whl 포함), lambda.zip, 테스트케이스를 S3 업로드
+  - 4단계(플랫폼·자동기동): 02-platform.yaml 배포 -> EC2 UserData가 S3에서 앱을 받아 자동 기동,
+                          앱 부팅 시 RDS 테이블·데모 계정 3종 자동 시드 (+ seed_demo_data.py)
+
+
+[Q10] 알고리즘 대회(ICPC)나 표절 탐지 기능은 왜 넣었나요?
+      (p.24, 영상4)
+
+  - 현실 시나리오     : 실제 코딩테스트·알고리즘 대회(ICPC)는 마감 직전
+                        동시 제출 폭주(ASG·SQS)와 부정행위(표절·보안 샌드박스)가
+                        동시에 몰리는 가장 까다로운 환경입니다.
+  - 자연스러운 구조 연계 : 이런 실제 대회 환경에서 실시간 순위·패널티 집계까지 처리해야 하므로,
+                        고속 기록용 DynamoDB와 관계형 집계용 RDS가 각자 역할을 나누어 동작합니다.
+
+
+
+============================================================
+PART 2. "왜 다른 것도 있는데 이거 썼나요?" 대안 비교 8선
+============================================================
+
+1. 왜 EC2 Docker / ECS 대신 [Lambda]를 썼나요? (p.3, p.15)
+   -> EC2·컨테이너는 채점 코드가 호스트/DB망에 남거나 상시 비용이 듭니다.
+      Lambda는 요청마다 VPC 밖 격리 실행 후 즉시 폐기되고, 유휴 비용 0원 +
+      4+4+2 동시성 제한도 설정 한 줄로 바로 걸 수 있어 채택했습니다.
+
+2. 왜 CloudFront 대신 [API Gateway]를 썼나요? (p.4, p.9)
+   -> Learner Lab 계정에서 CloudFront 생성이 제한됩니다.
+      API Gateway(HTTP API)로 대체해 HTTPS 종단 + X-Origin-Verify 비밀 헤더 주입까지
+      동시에 해결했습니다.
+
+3. 왜 NLB 대신 [ALB]를 썼나요? (p.9, p.10)
+   -> NLB는 L4(TCP)라 HTTP 헤더 검사와 WAF 연결이 안 됩니다.
+      ALB는 L7이라 X-Origin-Verify 비밀 헤더 검사(403 차단)와 WAFv2 연동이 가능합니다.
+
+4. 왜 SQS FIFO나 SNS 직접 호출 대신 [SQS Standard + DLQ]를 썼나요? (p.15, p.16, p.21)
+   -> 채점은 제출 순서보다 처리량이 중요하고, Standard 큐는 처리량 제한 없이
+      ConditionExpression으로 멱등성(1회 반영)을 직접 보장하기 때문입니다.
+      SNS는 실패 시 큐 보관/재시도가 약해 2회 실패 후 DLQ 격리가 가능한 SQS를 썼습니다.
+
+5. 왜 ElastiCache(Redis) 대신 [DynamoDB]를 썼나요? (p.16, p.22, p.24)
+   -> Redis는 VPC 안에 있어서 Non-VPC Lambda가 바로 못 붙고 상시 비용이 듭니다.
+      DynamoDB는 VPC 밖 Lambda가 Gateway Endpoint/IAM으로 바로 쓰면서
+      채점 결과·429 공유 카운터·SOAR TTL까지 서버리스 하나로 통합됩니다.
+
+6. 왜 SSM Parameter Store 대신 [Secrets Manager]에 암호를 넣었나요? (p.5, p.6, p.27)
+   -> 역할 분리 때문입니다.
+      Parameter Store = 최신 AMI ID 같은 일반 설정값 (무료)
+      Secrets Manager = DB 암호·JWT 키·Origin 비밀 헤더 같은 민감 키 (전용 암호화 보관)
+
+7. 왜 Lambda에서 바로 호출 안 하고 [EventBridge]를 거쳤나요? (p.23)
+   -> 채점 Lambda가 SOAR 차단 로직을 직접 알지 않게 결합도를 낮추기 위해서입니다.
+      EventBridge 규칙으로 SOAR(즉시 차단) + 2분 주기 Sweeper(정리)를 유연하게 붙였습니다.
+
+8. 왜 콘솔 수동이나 Terraform 대신 [CloudFormation]을 썼나요? (p.6, p.27)
+   -> AWS 네이티브 2-스택(01-network, 02-platform)이라 상태 파일 관리 없이
+      Learner Lab 세션이 끝나도 deploy.sh/teardown.sh 한 줄로 104개 리소스를 똑같이 재배포합니다.
+
+
+
+============================================================
+PART 3. 다이어그램(p.5) 위치별 17개 아이콘 빠른 찾기
+============================================================
+
+[1] 맨 위 가운데 — 진입 & 경계 보안 (p.5, p.9~11, 영상2)
+
+  ● API Gateway (p.4, p.9)
+    HTTPS 진입점 제공 + 매 요청에 X-Origin-Verify 비밀 헤더 주입
+
+  ● WAFv2 (p.10, 영상2)
+    SQLi·CommonRule·분당 1,500회 차단 (/api/submit만 코드 오탐 방지로 예외)
+
+  ● ALB (p.9, p.11, 영상2)
+    비밀 헤더 없는 직접 접속 403 차단 + 가용영역 1a/1b EC2 2대 고르게 분산
+
+
+[2] 가운데 보라색 VPC — 네트워크 & 서버 & DB (p.5, p.8, p.12, 영상1·2)
+
+  ● VPC 3계층 · 6서브넷 (p.8, 영상1)
+    Public(ALB·NAT) / Private App(EC2) / Isolated DB(RDS, NACL 3306만 허용)
+
+  ● NAT Gateway (p.8, p.27)
+    Private EC2 아웃바운드 전용 (dev 1개 비용 절감 / prod 2개 이중화)
+
+  ● EC2 + ASG (p.11, p.12, 영상2)
+    FastAPI 웹·UI·대회·표절 담당 (Min 2 / Max 6)
+
+  ● RDS MySQL 8.0 (p.8, p.22, 영상4)
+    회원·문제·제출·대회·표절 저장 (장애 시 25초 회로 차단기로 DynamoDB 우회)
+
+  ● VPC Endpoints (p.8, 영상1)
+    S3·DynamoDB를 NAT 없이 내부 무료 경로로 직결 (속도 향상 + 과금 절감)
+
+
+[3] 왼쪽 VPC 밖 — 비동기 채점 & 자동화 & 비밀 (p.5, p.15~18, p.21~24, 영상3)
+
+  ● CloudFormation (p.27, 영상1)
+    01-network, 02-platform 2-스택으로 104개 리소스 일괄 배포·삭제
+
+  ● SQS + DLQ (p.15, p.16, p.21, 영상3)
+    Python/JS 언어별 큐 분리 + 2회 실패 시 DLQ 격리 및 Redrive 복구
+
+  ● Lambda Py / JS (p.15, p.17, 영상3)
+    VPC 밖 1회용 채점기 (동시성 10 한도를 4+4+2로 자원 분리)
+
+  ● EventBridge + SOAR / Sweeper (p.23, 영상4)
+    보안 차단 3회 시 60초 403 자동 차단 + 2분마다 Sweeper가 DLQ/미처리 점검
+
+  ● Workflow Lambda (p.24)
+    새 문제 출제 시 테스트케이스 자동 검증 통과 후 공개(PUBLISHED)
+
+  ● Secrets Manager (p.6, p.27, 영상1)
+    DB 암호, JWT 키, X-Origin-Verify 토큰 암호화 분리 보관
+
+  ● SSM Parameter Store (p.4, p.5)
+    최신 AMI ID·설정값 분리 + Session Manager 웹 터미널
+
+
+[4] 오른쪽 VPC 밖 — 저장소 & 관제 & 알림 (p.5, p.16, p.22~26, 영상3·4)
+
+  ● DynamoDB (p.16, p.22, p.24, 영상3)
+    채점 결과 직접 기록(멱등성+우회) / 공유 429 제한 / SOAR 60초 TTL 저장
+
+  ● S3 Assets / Logs (p.8, p.27)
+    Assets(버전관리): 테스트케이스·배포 zip / Logs: 임시 1일·감사 30일 자동 삭제
+
+  ● CloudWatch + SNS (p.25, p.26, 영상4)
+    대시보드·Logs Insights·경보 10개 -> ALARM 시 SNS로 Gmail 즉시 발송
+
+
+
+============================================================
+PART 4. 다이어그램(p.5) 세부 숫자·라벨·화살표 꼼꼼 대비 8선
+============================================================
+
+1. EC2 #1(FastAPI UI·Run)과 EC2 #2(Contest·Plagiarism)는 역할이 다른 서버인가요?
+   -> 아닙니다. 둘 다 완전히 동일한 Stateless(무상태) FastAPI 서버입니다.
+      기능을 한눈에 보여주기 위해 라벨을 나누어 표기했을 뿐이며,
+      JWT 토큰과 RDS·DynamoDB를 공유하므로 #1, #2 어느 서버로 가도 모든 기능이 동작합니다.
+
+2. VPC(10.0.0.0/16) DB 서브넷에 보안 그룹 외에 NACL(TCP 3306)까지 건 이유는?
+   -> 2중 네트워크 방어(Defense in Depth)입니다.
+      보안 그룹(Stateful)은 EC2 인스턴스 단위로, NACL(Stateless)은 DB 서브넷 입구 단위로
+      TCP 3306 포트만 허용해 잘못된 설정으로 DB 포트가 외부에 열리는 실수를 원천 차단합니다.
+
+3. RDS는 Single-AZ인데 왜 Isolated DB subnet 2 (10.0.51.0/24)가 있나요? (p.5 하단)
+   -> 두 가지 이유입니다.
+      (1) AWS RDS 생성 시 DBSubnetGroup에 최소 2개 가용영역 서브넷 등록이 필수입니다.
+      (2) 상용 환경(IsProd) 전환 시 템플릿 옵션 하나(MultiAZ: true)로 즉시 Standby 복제가 가능하게
+          설계해 두었습니다.
+
+4. Lambda Python(3중 격리)과 Lambda Node.js(VM 격리)는 어떻게 다른가요? (p.5 왼쪽)
+   -> 언어 특성에 맞게 각자 최적의 샌드박스로 격리했습니다.
+      - Python  : 1차 AST(구문 분석) + 2차 OS 자원 제한(rlimit) + 3차 독립 서브프로세스
+      - Node.js : 위험 모듈·구문 차단 + Node.js vm 독립 컨텍스트 + 실행 시간 타임아웃 제한
+
+5. SQS 옆 'Age 60s', DLQ 옆 '14d · retry 2' 숫자는 무슨 뜻인가요? (p.5 좌상단)
+   -> - Age 60s : 메시지가 큐에서 60초 이상 처리되지 않고 밀리면 CloudWatch 지연 경보 발생
+      - retry 2 : Lambda 처리 실패 시 SQS가 최대 2회까지만 재시도 (무한 루프 방지)
+      - 14d     : DLQ로 격리된 실패 메시지를 최대 14일간 보관해 원인 분석 및 Redrive 복구 가능
+
+6. Workflow Lambda 옆 'Bulkhead 2'와 점선 화살표는 무엇인가요? (p.5 왼쪽 아래)
+   -> 계정 전체 Lambda 동시성 한도 10개 중 Python(4)+JS(4)를 제외한 나머지 '예비 2슬롯'입니다.
+      채점이 폭주해도 문제 검증(Workflow)과 보안 차단(SOAR), 실시간 Run은 2슬롯에서
+      밀리지 않고 즉시 실행됩니다. 점선은 SSM Parameter Store 설정값과 Secrets 암호를 읽어오는 경로입니다.
+
+7. S3 두 버킷의 'Versioned P1~P8 TC'와 '1d jobs/res · 30d sub'는 뭔가요? (p.5 오른쪽)
+   -> - S3 Assets (버전 관리): P1~P8 테스트케이스와 배포 아티팩트 보관 (실수로 덮어써도 복구)
+      - S3 Logs & Audit (수명주기): 채점 임시 작업 파일(jobs/res)은 1일 후,
+                                    제출 감사 로그(sub)는 30일 후 자동 삭제해 저장 비용 절감
+
+8. IAM 권한 관리와 구간별 암호화(HTTPS)는 어떻게 구성했나요?
+   -> - IAM 권한   : Learner Lab 정책상 신규 Role 생성이 제한돼 사전 제공된 LabRole(Lambda/서비스)과
+                     LabInstanceProfile(EC2)을 최소 권한 범위로 재사용했습니다.
+      - 구간 암호화: 사용자 <-> API Gateway 구간은 HTTPS(TLS) 암호화 통신,
+                     API Gateway -> ALB는 X-Origin-Verify 비밀 헤더,
+                     DB 암호·JWT·비밀 헤더는 Secrets Manager에 암호화 분리 보관합니다.
